@@ -1,0 +1,51 @@
+name: Build Mythlings Session 7
+
+on:
+  push:
+    paths:
+      - "mythlings-mod-source-session7.zip"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.8"
+      - name: Extract Session 7 source
+        run: |
+          test -f mythlings-mod-source-session7.zip
+          mkdir source
+          unzip -q mythlings-mod-source-session7.zip -d source
+          find source -name build.gradle -print -quit | grep .
+          ROOT="$(dirname "$(find source -name build.gradle -print -quit)")"
+          echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
+      - name: Run core tests
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          mkdir -p build/core-test-classes
+          javac -d build/core-test-classes src/main/java/dev/mythlings/core/*.java src/test/java/*.java
+          for test in src/test/java/*.java; do
+            cls="$(basename "$test" .java)"
+            java -cp build/core-test-classes "$cls"
+          done
+      - name: Build Fabric mod
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assemble --no-daemon
+      - name: Upload mod JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: mythlings-session7-fabric-jar
+          path: ${{ env.PROJECT_DIR }}/build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 14
