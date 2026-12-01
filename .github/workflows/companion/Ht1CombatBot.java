@@ -25,6 +25,26 @@ import java.util.UUID;
 
 /** Standalone HT1-inspired combat bot. It deliberately does not inherit companion survival logic. */
 public final class Ht1CombatBot extends PathfinderMob {
+    // Shared for the lifetime of the server process, so HT1 can recognize a
+    // returning opponent even after changing targets or being recreated.
+    private static final java.util.concurrent.ConcurrentHashMap<UUID, OpponentProfile> OPPONENT_MEMORY =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final class OpponentProfile {
+        int leftStrafes;
+        int rightStrafes;
+        int sprintStarts;
+        int sprintStops;
+        int weaponSwitches;
+        int maceSightings;
+        int crystalThreats;
+        String lastWeapon = "";
+        boolean wasSprinting;
+        double lastX;
+        double lastZ;
+        boolean hasPosition;
+    }
+
     private UUID ownerUuid;
     private String style = "auto";
     private int shieldBlockTicks;
@@ -383,10 +403,12 @@ public final class Ht1CombatBot extends PathfinderMob {
         // Short-lived opponent model: remember repeated shield and jump habits
         // for the current target, then let the weapon selector counter those habits.
         private UUID observedTarget;
+        private OpponentProfile opponentProfile;
         private int shieldMemoryTicks;
         private int aerialMemoryTicks;
         private int targetJumpCount;
         private boolean previousTargetAirborne;
+        private int crystalEvadeTicks;
         private int phase;
         private int phaseTicks;
         private int sprintReset;
@@ -406,10 +428,39 @@ public final class Ht1CombatBot extends PathfinderMob {
             UUID targetId = enemy.getUUID();
             if (!targetId.equals(observedTarget)) {
                 observedTarget = targetId;
+                opponentProfile = OPPONENT_MEMORY.computeIfAbsent(targetId, ignored -> new OpponentProfile());
                 shieldMemoryTicks = 0;
                 aerialMemoryTicks = 0;
                 targetJumpCount = 0;
                 previousTargetAirborne = false;
+            }
+            // Learn lateral movement and sprint-reset habits from actual movement.
+            if (opponentProfile != null) {
+                double dx = enemy.getX() - opponentProfile.lastX;
+                double dz = enemy.getZ() - opponentProfile.lastZ;
+                if (opponentProfile.hasPosition && dx * dx + dz * dz > 0.0004) {
+                    Vec3 towardBot = position().subtract(enemy.position());
+                    double cross = towardBot.x * dz - towardBot.z * dx;
+                    if (cross > 0.0) opponentProfile.leftStrafes = Math.min(100, opponentProfile.leftStrafes + 1);
+                    else if (cross < 0.0) opponentProfile.rightStrafes = Math.min(100, opponentProfile.rightStrafes + 1);
+                }
+                opponentProfile.lastX = enemy.getX();
+                opponentProfile.lastZ = enemy.getZ();
+                opponentProfile.hasPosition = true;
+                if (enemy.isSprinting() && !opponentProfile.wasSprinting)
+                    opponentProfile.sprintStarts = Math.min(100, opponentProfile.sprintStarts + 1);
+                if (!enemy.isSprinting() && opponentProfile.wasSprinting)
+                    opponentProfile.sprintStops = Math.min(100, opponentProfile.sprintStops + 1);
+                opponentProfile.wasSprinting = enemy.isSprinting();
+
+                String weapon = enemy.getMainHandItem().getItem().toString();
+                if (!weapon.equals(opponentProfile.lastWeapon)) {
+                    if (!opponentProfile.lastWeapon.isEmpty())
+                        opponentProfile.weaponSwitches = Math.min(100, opponentProfile.weaponSwitches + 1);
+                    opponentProfile.lastWeapon = weapon;
+                }
+                if (enemy.getMainHandItem().is(Items.MACE))
+                    opponentProfile.maceSightings = Math.min(100, opponentProfile.maceSightings + 1);
             }
             if (enemy.isBlocking()) shieldMemoryTicks = Math.min(60, shieldMemoryTicks + 3);
             else shieldMemoryTicks = Math.max(0, shieldMemoryTicks - 1);
@@ -438,6 +489,16 @@ public final class Ht1CombatBot extends PathfinderMob {
             }
 
             boolean shield = enemy.isBlocking();
+            // Mirror a predictable strafe rather than following directly behind it.
+            if (opponentProfile != null) {
+                int left = opponentProfile.leftStrafes;
+                int right = opponentProfile.rightStrafes;
+                if (left > right + 4) strafe = -1.0F;
+                else if (right > left + 4) strafe = 1.0F;
+                // Frequent sprint resets call for shorter, less telegraphed sprint bursts.
+                if (opponentProfile.sprintStops > 5 && opponentProfile.sprintStops > opponentProfile.sprintStarts)
+                    sprintReset = Math.max(sprintReset, 1 + getRandom().nextInt(3));
+            }
             if ("auto".equals(style)) {
                 // Combine live reads with remembered habits: a target that repeatedly
                 // raises a shield can still draw the axe just after lowering it, while
@@ -447,9 +508,16 @@ public final class Ht1CombatBot extends PathfinderMob {
                         && (enemy.getDeltaMovement().y < -0.15 || enemy.getY() > getY() + 1.25);
                 boolean jumpHabit = aerialMemoryTicks >= 8 || (targetJumpCount >= 3 && targetAirborne);
                 boolean armoredTarget = enemy.getArmorValue() >= 15;
+                boolean maceThreat = opponentProfile != null && opponentProfile.maceSightings >= 3;
                 ItemStack counterWeapon = shieldHabit ? new ItemStack(Items.NETHERITE_AXE)
                         : (aerialOpening || jumpHabit || armoredTarget) ? new ItemStack(Items.MACE)
                         : new ItemStack(Items.NETHERITE_SWORD);
+                // Against a repeatedly observed mace user, favor lateral movement and
+                // avoid jumping into their falling-attack window.
+                if (maceThreat && distance < 49.0 && enemy.getDeltaMovement().y < -0.05) {
+                    getMoveControl().strafe(-0.15F, strafe * 1.15F);
+                    if (onGround() && getRandom().nextInt(4) == 0) jumpResetCooldown = Math.max(jumpResetCooldown, 3);
+                }
                 if (!ItemStack.isSameItem(getMainHandItem(), counterWeapon))
                     setItemSlot(EquipmentSlot.MAINHAND, counterWeapon.is(Items.NETHERITE_SWORD)
                             ? createSharpnessKnockbackSword() : counterWeapon);
