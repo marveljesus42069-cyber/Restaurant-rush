@@ -2,6 +2,7 @@ package dev.mythlings.world;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.mythlings.Mythlings;
 import dev.mythlings.entity.ChatGptCompanion;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -30,7 +31,9 @@ public final class ChatGptCommand {
                         .then(Commands.literal("explore").executes(ChatGptCommand::explore))
                         .then(Commands.literal("protect").executes(ChatGptCommand::protect))
                         .then(Commands.literal("come").executes(ChatGptCommand::come))
-                        .then(Commands.literal("status").executes(ChatGptCommand::status))));
+                        .then(Commands.literal("status").executes(ChatGptCommand::status))
+                        .then(Commands.literal("do").then(Commands.argument("instruction", StringArgumentType.greedyString()).executes(ChatGptCommand::instruction)))
+                        .then(Commands.literal("talk").then(Commands.argument("instruction", StringArgumentType.greedyString()).executes(ChatGptCommand::instruction)))));
     }
 
     private static int summon(CommandContext<CommandSourceStack> context) {
@@ -99,6 +102,41 @@ public final class ChatGptCommand {
                 : "ChatGPT is alive. Mode: " + (companions.get(0).isFollowing() ? "following"
                 : companions.get(0).isExploring() ? "exploring nearby"
                 : companions.get(0).isGuarding() ? "protecting you" : "staying") + "."));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int instruction(CommandContext<CommandSourceStack> context) {
+        if (!(context.getSource().getEntity() instanceof ServerPlayer player)) return 0;
+        List<ChatGptCompanion> companions = owned(player);
+        if (companions.isEmpty()) {
+            player.sendSystemMessage(Component.literal("I need to be summoned first. Use /chatgpt summon."));
+            return 0;
+        }
+        String text = StringArgumentType.getString(context, "instruction").toLowerCase(java.util.Locale.ROOT);
+        if (text.contains("follow") || text.contains("come with") || text.contains("stay with")) {
+            companions.forEach(c -> c.setFollowing(true));
+            player.sendSystemMessage(Component.literal("Okay, I will follow you."));
+        } else if (text.contains("stay") || text.contains("wait") || text.contains("hold position")) {
+            companions.forEach(c -> c.setFollowing(false));
+            player.sendSystemMessage(Component.literal("Okay, I will stay here and defend myself."));
+        } else if (text.contains("explore") || text.contains("look around") || text.contains("scout")) {
+            companions.forEach(c -> c.setExploring(true));
+            player.sendSystemMessage(Component.literal("I will scout nearby and keep close enough to return."));
+        } else if (text.contains("protect") || text.contains("guard") || text.contains("defend me")) {
+            companions.forEach(c -> c.setGuarding(true));
+            player.sendSystemMessage(Component.literal("I will stay close and protect you."));
+        } else if (text.contains("come here") || text.equals("come")) {
+            for (ChatGptCompanion c : companions) if (c.level() == player.level()) { c.setFollowing(true); c.getNavigation().moveTo(player, 1.6); }
+            player.sendSystemMessage(Component.literal("Coming to you."));
+        } else if (text.contains("status") || text.contains("how are you")) {
+            return status(context);
+        } else if (text.contains("catch") || text.contains("mythling")) {
+            player.sendSystemMessage(Component.literal("I look for nearby wild Mythlings when I am not fighting. Keep capture orbs in your inventory."));
+        } else if (text.contains("help")) {
+            player.sendSystemMessage(Component.literal("Try: follow me, stay here, explore, protect me, come here, status, or catch Mythlings."));
+        } else {
+            player.sendSystemMessage(Component.literal("I do not understand that order yet. Try /chatgpt do help."));
+        }
         return Command.SINGLE_SUCCESS;
     }
 
