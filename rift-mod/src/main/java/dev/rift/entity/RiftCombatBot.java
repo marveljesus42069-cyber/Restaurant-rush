@@ -667,6 +667,20 @@ public final class RiftCombatBot extends PathfinderMob {
      */
     private void tickDoubleAnchor() {
         if (level().isClientSide()) return;
+        // Respawn anchors are safe respawn points in the Nether, not explosives.
+        // Never start or continue an anchor burst in that dimension.
+        if (net.minecraft.world.level.block.RespawnAnchorBlock.isNether(level())) {
+            if (anchorStage > 0) {
+                removeAnchor(firstAnchor);
+                removeAnchor(secondAnchor);
+                removeAnchor(thirdAnchor);
+                removeAnchor(fourthAnchor);
+                firstAnchor = secondAnchor = thirdAnchor = fourthAnchor = null;
+                anchorStage = 0;
+                anchorDelay = 0;
+            }
+            return;
+        }
         if (anchorStage > 0) {
             if (--anchorDelay > 0) return;
             net.minecraft.core.BlockPos[] anchors = {firstAnchor, secondAnchor, thirdAnchor, fourthAnchor};
@@ -675,7 +689,7 @@ public final class RiftCombatBot extends PathfinderMob {
             net.minecraft.core.BlockPos pos = anchors[index];
             if (enemy != null && enemy.isAlive() && pos != null
                     && enemy.distanceToSqr(Vec3.atCenterOf(pos)) < 100.0
-                    && distanceToSqr(Vec3.atCenterOf(pos)) >= 20.25) {
+                    && distanceToSqr(Vec3.atCenterOf(pos)) >= 49.0) {
                 detonateAnchor(pos);
             } else {
                 removeAnchor(pos);
@@ -707,8 +721,8 @@ public final class RiftCombatBot extends PathfinderMob {
             net.minecraft.core.BlockPos pos = targetPos.offset(offset[0], 0, offset[1]);
             if (!level().getBlockState(pos).isAir()
                     || !level().getBlockState(pos.below()).isSolid()
-                    || distanceToSqr(Vec3.atCenterOf(pos)) < 20.25
-                    || enemy.distanceToSqr(Vec3.atCenterOf(pos)) > 20.25) continue;
+                    || distanceToSqr(Vec3.atCenterOf(pos)) < 49.0
+                    || enemy.distanceToSqr(Vec3.atCenterOf(pos)) > 36.0) continue;
             candidates.add(pos);
         }
         java.util.ArrayList<net.minecraft.core.BlockPos> chosen = new java.util.ArrayList<>();
@@ -722,16 +736,18 @@ public final class RiftCombatBot extends PathfinderMob {
         }
         if (chosen.size() < 4) return;
 
-        net.minecraft.world.level.block.state.BlockState charged =
-                net.minecraft.world.level.block.Blocks.RESPAWN_ANCHOR.defaultBlockState()
-                        .setValue(net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE, 4);
+        // Place genuine, initially uncharged Respawn Anchor blocks, then charge
+        // each one through four real block-state charge steps (the same state
+        // transitions produced by feeding Glowstone to an anchor).
         firstAnchor = chosen.get(0);
         secondAnchor = chosen.get(1);
         thirdAnchor = chosen.get(2);
         fourthAnchor = chosen.get(3);
         java.util.ArrayList<net.minecraft.core.BlockPos> placed = new java.util.ArrayList<>();
         for (net.minecraft.core.BlockPos pos : chosen) {
-            if (!level().setBlockAndUpdate(pos, charged)) {
+            net.minecraft.world.level.block.state.BlockState anchor =
+                    net.minecraft.world.level.block.Blocks.RESPAWN_ANCHOR.defaultBlockState();
+            if (!level().setBlockAndUpdate(pos, anchor)) {
                 for (net.minecraft.core.BlockPos previous : placed) removeAnchor(previous);
                 firstAnchor = null;
                 secondAnchor = null;
@@ -740,6 +756,18 @@ public final class RiftCombatBot extends PathfinderMob {
                 return;
             }
             placed.add(pos);
+            for (int charge = 1; charge <= 4; charge++) {
+                anchor = level().getBlockState(pos).setValue(
+                        net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE, charge);
+                if (!level().setBlockAndUpdate(pos, anchor)) {
+                    for (net.minecraft.core.BlockPos previous : placed) removeAnchor(previous);
+                    firstAnchor = null;
+                    secondAnchor = null;
+                    thirdAnchor = null;
+                    fourthAnchor = null;
+                    return;
+                }
+            }
         }
         anchorStage = 1;
         anchorDelay = 2;
@@ -790,35 +818,51 @@ public final class RiftCombatBot extends PathfinderMob {
 
         net.minecraft.core.BlockPos center = enemy.blockPosition();
         net.minecraft.core.BlockPos best = null;
+        boolean needsObsidian = false;
         double bestDistance = Double.MAX_VALUE;
-        for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++) {
+        for (int dx = -5; dx <= 5; dx++) for (int dz = -5; dz <= 5; dz++) {
             net.minecraft.core.BlockPos base = center.offset(dx, 0, dz);
             var state = level().getBlockState(base);
-            if (!state.is(net.minecraft.world.level.block.Blocks.OBSIDIAN)
-                    && !state.is(net.minecraft.world.level.block.Blocks.BEDROCK)) continue;
+            boolean existingCrystalBase = state.is(net.minecraft.world.level.block.Blocks.OBSIDIAN)
+                    || state.is(net.minecraft.world.level.block.Blocks.BEDROCK);
+            boolean canPlaceObsidian = state.isAir()
+                    && level().getBlockState(base.below()).isSolid();
+            if (!existingCrystalBase && !canPlaceObsidian) continue;
             net.minecraft.core.BlockPos spawn = base.above();
             if (!level().getBlockState(spawn).isAir()
-                    || !level().getBlockState(spawn.above()).isAir()) continue;
-            Vec3 crystalPosition = Vec3.atBottomCenterOf(spawn).add(0.0, 0.0, 0.0);
-            if (enemy.distanceToSqr(crystalPosition) > 25.0
-                    || distanceToSqr(crystalPosition) < 64.0) continue;
+                    || !level().getBlockState(spawn.above()).isAir()
+                    || !level().getFluidState(spawn).isEmpty()
+                    || !level().getFluidState(spawn.above()).isEmpty()) continue;
+            Vec3 crystalPosition = Vec3.atBottomCenterOf(spawn);
+            if (enemy.distanceToSqr(crystalPosition) > 36.0
+                    || distanceToSqr(crystalPosition) < 72.25) continue;
             double candidateDistance = enemy.distanceToSqr(crystalPosition);
             if (candidateDistance < bestDistance) {
                 best = base;
+                needsObsidian = canPlaceObsidian;
                 bestDistance = candidateDistance;
             }
         }
         if (best == null) return;
+
+        // If the arena has no ready-made base, place a real obsidian block on
+        // solid ground first. EndCrystal is the genuine vanilla entity; its
+        // hurtServer call below invokes the native power-6 crystal explosion.
+        if (needsObsidian && !level().setBlockAndUpdate(best,
+                net.minecraft.world.level.block.Blocks.OBSIDIAN.defaultBlockState())) return;
         EndCrystal crystal = new EndCrystal(level(), best.getX() + 0.5,
                 best.getY() + 1.0, best.getZ() + 0.5);
         crystal.setPos(best.getX() + 0.5, best.getY() + 1.0, best.getZ() + 0.5);
-        crystal.setShowBottom(false);
-        if (level().addFreshEntity(crystal)) {
-            activeCrystalUuid = crystal.getUUID();
-            crystalDetonateDelay = 2;
-            setSprinting(true);
-            getNavigation().stop();
+        crystal.setShowBottom(true);
+        if (!level().addFreshEntity(crystal)) {
+            if (needsObsidian) level().setBlockAndUpdate(best,
+                    net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+            return;
         }
+        activeCrystalUuid = crystal.getUUID();
+        crystalDetonateDelay = 2;
+        setSprinting(true);
+        getNavigation().stop();
     }
 
     /**
@@ -950,10 +994,19 @@ public final class RiftCombatBot extends PathfinderMob {
     }
 
     private void detonateAnchor(net.minecraft.core.BlockPos pos) {
-        if (pos == null) return;
-        removeAnchor(pos);
-        level().explode(this, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
-                4.0F, Level.ExplosionInteraction.NONE);
+        if (pos == null || net.minecraft.world.level.block.RespawnAnchorBlock.isNether(level())) return;
+        net.minecraft.world.level.block.state.BlockState state = level().getBlockState(pos);
+        if (!state.is(net.minecraft.world.level.block.Blocks.RESPAWN_ANCHOR)
+                || state.getValue(net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE) <= 0) return;
+
+        // A wrong-dimension Respawn Anchor uses Minecraft's native bad-respawn-
+        // point explosion damage type, full block interaction, and vanilla blast
+        // damage/knockback. ExplosionInteraction.NONE was the reason the old
+        // "detonation" only removed the block and dealt no damage or terrain damage.
+        Vec3 center = Vec3.atCenterOf(pos);
+        level().setBlockAndUpdate(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+        level().explode(this, level().damageSources().badRespawnPointExplosion(center),
+                null, center, 5.0F, true, Level.ExplosionInteraction.BLOCK);
     }
 
     private void removeAnchor(net.minecraft.core.BlockPos pos) {
