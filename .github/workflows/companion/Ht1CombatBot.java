@@ -539,6 +539,11 @@ public final class Ht1CombatBot extends PathfinderMob {
         private int lastEnemySwingTick = -100;
         private int enemySwingInterval = 10;
         private int enemySwingSamples;
+        // Recognize repeated close-range attack strings and their approach style.
+        private int enemyComboAttacks;
+        private int enemyComboPressureTicks;
+        private int enemyComboSprintAttacks;
+        private int enemyComboAerialAttacks;
         private int crystalEvadeTicks;
         private UUID lastCountedCrystal;
         private int phase;
@@ -562,12 +567,30 @@ public final class Ht1CombatBot extends PathfinderMob {
             lookControl.setLookAt(enemy, 35.0F, 35.0F);
 
             boolean enemySwinging = enemy.getAttackAnim(0.0F) > 0.55F;
+            if (enemyComboPressureTicks > 0) enemyComboPressureTicks--;
             if (enemySwinging && !previousEnemySwing) {
                 int interval = tickCount - lastEnemySwingTick;
                 if (lastEnemySwingTick >= 0 && interval >= 5 && interval <= 40) {
                     enemySwingInterval = enemySwingSamples == 0 ? interval
                             : (enemySwingInterval * 2 + interval) / 3;
                     enemySwingSamples = Math.min(5, enemySwingSamples + 1);
+                }
+                // A close attack string is a sequence of real observed swing
+                // animations, not guessed damage events. Track whether it relies
+                // on sprint entries or aerial hits so RIFT can vary its counter.
+                if (distance < 25.0 && hasLineOfSight(enemy)) {
+                    if (interval >= 5 && interval <= 18)
+                        enemyComboAttacks = Math.min(6, enemyComboAttacks + 1);
+                    else enemyComboAttacks = 1;
+                    if (enemy.isSprinting())
+                        enemyComboSprintAttacks = Math.min(6, enemyComboSprintAttacks + 1);
+                    if (!enemy.onGround())
+                        enemyComboAerialAttacks = Math.min(6, enemyComboAerialAttacks + 1);
+                    if (enemyComboAttacks >= 3) enemyComboPressureTicks = 12;
+                } else {
+                    enemyComboAttacks = 0;
+                    enemyComboSprintAttacks = Math.max(0, enemyComboSprintAttacks - 1);
+                    enemyComboAerialAttacks = Math.max(0, enemyComboAerialAttacks - 1);
                 }
                 lastEnemySwingTick = tickCount;
             }
@@ -616,6 +639,10 @@ public final class Ht1CombatBot extends PathfinderMob {
                 lastEnemySwingTick = -100;
                 enemySwingInterval = 10;
                 enemySwingSamples = 0;
+                enemyComboAttacks = 0;
+                enemyComboPressureTicks = 0;
+                enemyComboSprintAttacks = 0;
+                enemyComboAerialAttacks = 0;
                 exchangeTicks = 0;
                 noProgressWindows = 0;
                 exchangeHealthSnapshot = enemy.getHealth();
@@ -739,7 +766,9 @@ public final class Ht1CombatBot extends PathfinderMob {
             if (!isUsingItem() && getOffhandItem().is(Items.SHIELD)
                     && distance < 16.0
                     && (enemySwinging || (predictedEnemySwing
-                    && !enemy.getMainHandItem().is(Items.MACE)))) {
+                    && !enemy.getMainHandItem().is(Items.MACE))
+                    || (enemyComboPressureTicks > 0 && !enemy.getMainHandItem().is(Items.MACE)
+                    && ticksSinceEnemySwing >= enemySwingInterval - 1))) {
                 shieldBlockTicks = predictedEnemySwing ? 4 : 5 + getRandom().nextInt(4);
                 startUsingItem(InteractionHand.OFF_HAND);
                 setSprinting(false);
@@ -747,6 +776,25 @@ public final class Ht1CombatBot extends PathfinderMob {
             }
 
             boolean shield = enemy.isBlocking();
+            // Break a learned combo's line: sprint-heavy strings get a sharper
+            // lateral angle; aerial strings get a grounded sidestep rather than
+            // jumping into the opponent's next hit.
+            if (enemyComboPressureTicks > 0 && distance < 25.0) {
+                Vec3 enemyMotion = enemy.getDeltaMovement();
+                double cross = enemyMotion.x * (getZ() - enemy.getZ())
+                        - enemyMotion.z * (getX() - enemy.getX());
+                if (Math.abs(cross) > 0.015) strafe = cross > 0.0 ? -1.0F : 1.0F;
+                if (enemyComboSprintAttacks >= 2) {
+                    sprintReset = Math.max(sprintReset, 2);
+                    phase = 1;
+                    phaseTicks = Math.max(phaseTicks, 5);
+                }
+                if (enemyComboAerialAttacks >= 2) {
+                    jumpResetCooldown = Math.max(jumpResetCooldown, 3);
+                    phase = 2;
+                    phaseTicks = Math.max(phaseTicks, 4);
+                }
+            }
             // Mirror a predictable strafe rather than following directly behind it.
             if (opponentProfile != null) {
                 int left = opponentProfile.leftStrafes;
