@@ -30,6 +30,23 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.8.0"
+      - name: Patch Minecraft 26.2 API changes
+        working-directory: source/mythlings-mod
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("src/main/java/dev/mythlings/item/TrackerItem.java")
+          s = p.read_text()
+          s = s.replace("sp.displayClientMessage(", "sp.sendSystemMessage(")
+          s = s.replace("), true);", "));")
+          p.write_text(s)
+          p = Path("src/main/java/dev/mythlings/entity/MythlingEntity.java")
+          s = p.read_text().replace("startRiding(player, true)", "startRiding(player, true, true)")
+          p.write_text(s)
+          p = Path("src/main/java/dev/mythlings/world/AttackFx.java")
+          s = p.read_text().replace("level.random.nextInt()", "level.getRandom().nextInt()")
+          p.write_text(s)
+          PY
       - name: Run core tests
         working-directory: source/mythlings-mod
         run: |
