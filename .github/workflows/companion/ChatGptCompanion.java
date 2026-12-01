@@ -187,7 +187,7 @@ public class ChatGptCompanion extends PathfinderMob {
         setHealth(Math.max(1.0F, getMaxHealth() * 0.25F));
         setTarget(null);
         retreatTicks = 80;
-        playSound(SoundEvents.TOTEM_USE.value(), 1.0F, 1.0F);
+        playSound(SoundEvents.TOTEM_USE, 1.0F, 1.0F);
         return false;
     }
 
