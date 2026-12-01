@@ -607,15 +607,26 @@ public final class RiftCombatBot extends PathfinderMob {
             level().removeBlock(firePos, false);
             return;
         }
-        var arrow = net.minecraft.world.entity.EntityTypes.ARROW.create(level(), net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
-        if (arrow == null) {
-            level().removeBlock(firePos, false);
-            return;
+        // Xbow Cart: load and fire RIFT's actual crossbow. A manually spawned
+        // arrow looked like a bow shot and bypassed crossbow loading, firing,
+        // durability and animation mechanics entirely.
+        ItemStack crossbow = getMainHandItem();
+        if (!crossbow.is(Items.CROSSBOW)) {
+            crossbow = new ItemStack(Items.CROSSBOW);
+            setItemSlot(EquipmentSlot.MAINHAND, crossbow);
         }
-        arrow.setOwner(this);
-        arrow.setPos(eye.x, eye.y - 0.12, eye.z);
-        arrow.shoot(aim.x, aim.y, aim.z, 3.15F, 0.0F);
-        if (!level().addFreshEntity(arrow)) level().removeBlock(firePos, false);
+        crossbow.set(net.minecraft.core.component.DataComponents.CHARGED_PROJECTILES,
+                net.minecraft.world.item.component.ChargedProjectiles.ofNonEmpty(
+                        java.util.List.of(new ItemStack(Items.ARROW))));
+        float yaw = (float)(Math.atan2(aim.z, aim.x) * (180.0 / Math.PI)) - 90.0F;
+        float pitch = (float)(-Math.atan2(aim.y,
+                Math.sqrt(aim.x * aim.x + aim.z * aim.z)) * (180.0 / Math.PI));
+        setYRot(yaw);
+        setYHeadRot(yaw);
+        setXRot(pitch);
+        ((net.minecraft.world.item.CrossbowItem)Items.CROSSBOW).performShooting(
+                level(), this, InteractionHand.MAIN_HAND, crossbow, 3.15F, 0.0F, null);
+        swing(InteractionHand.MAIN_HAND);
         cartCooldown = 220;
         nextInstaCart = true;
         setSprinting(false);
