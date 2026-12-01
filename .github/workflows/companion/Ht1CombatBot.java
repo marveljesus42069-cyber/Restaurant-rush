@@ -73,6 +73,8 @@ public final class Ht1CombatBot extends PathfinderMob {
     private boolean bootsRefreshed;
     private boolean weaponRefreshed;
     private boolean shieldRefreshed;
+    private boolean emergencyTotemPrepared;
+    private boolean emergencyTotemSpent;
     private int capturedPearlCharges;
     private int pearlCooldown;
     private int pearlComboTicks;
@@ -176,6 +178,27 @@ public final class Ht1CombatBot extends PathfinderMob {
         }
     }
 
+    /**
+     * Equip one emergency totem once RIFT is under pressure. When it pops,
+     * restore an offhand shield so the bot can return to normal shield play.
+     */
+    private void manageEmergencyTotem() {
+        if (emergencyTotemPrepared && !getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
+            if (getOffhandItem().isEmpty()) setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+            emergencyTotemPrepared = false;
+            emergencyTotemSpent = true;
+            return;
+        }
+        if (emergencyTotemPrepared || emergencyTotemSpent || healing
+                || getHealth() > getMaxHealth() * 0.50F
+                || getTarget() == null || !getTarget().isAlive()
+                || distanceToSqr(getTarget()) > 100.0
+                || !getOffhandItem().is(Items.SHIELD)) return;
+        if (isUsingItem() && getUsedItemHand() == InteractionHand.OFF_HAND) stopUsingItem();
+        setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+        emergencyTotemPrepared = true;
+    }
+
     private boolean hasPlayerItem(net.minecraft.world.entity.LivingEntity entity,
                                   net.minecraft.world.item.Item item) {
         if (!(entity instanceof Player player)) return false;
@@ -264,6 +287,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (level().isClientSide() || !isAlive()) return;
         if (healCooldown > 0) healCooldown--;
         maintainEquipment();
+        manageEmergencyTotem();
         if (tickCount % 2 == 0) dodgeIncomingProjectile();
         manageElytraDive();
         if (comboCooldown > 0) comboCooldown--;
@@ -1137,6 +1161,8 @@ public final class Ht1CombatBot extends PathfinderMob {
         output.putBoolean("Ht1BootsRefreshed", bootsRefreshed);
         output.putBoolean("Ht1WeaponRefreshed", weaponRefreshed);
         output.putBoolean("Ht1ShieldRefreshed", shieldRefreshed);
+        output.putBoolean("Ht1EmergencyTotemPrepared", emergencyTotemPrepared);
+        output.putBoolean("Ht1EmergencyTotemSpent", emergencyTotemSpent);
         if (rememberedOpponentUuid != null && rememberedOpponentProfile != null) {
             OpponentProfile p = rememberedOpponentProfile;
             output.store("Ht1RememberedOpponent", UUIDUtil.CODEC, rememberedOpponentUuid);
@@ -1201,6 +1227,8 @@ public final class Ht1CombatBot extends PathfinderMob {
         bootsRefreshed = input.getBooleanOr("Ht1BootsRefreshed", false);
         weaponRefreshed = input.getBooleanOr("Ht1WeaponRefreshed", false);
         shieldRefreshed = input.getBooleanOr("Ht1ShieldRefreshed", false);
+        emergencyTotemPrepared = input.getBooleanOr("Ht1EmergencyTotemPrepared", false);
+        emergencyTotemSpent = input.getBooleanOr("Ht1EmergencyTotemSpent", false);
         rememberedOpponentUuid = input.read("Ht1RememberedOpponent", UUIDUtil.CODEC).orElse(null);
         if (rememberedOpponentUuid != null) {
             OpponentProfile p = new OpponentProfile();
