@@ -18,6 +18,10 @@ import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
+import dev.mythlings.item.ModItems;
+import dev.mythlings.item.OrbItem;
+import dev.mythlings.item.MythliteGear;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -37,6 +41,8 @@ public class ChatGptCompanion extends PathfinderMob {
     private boolean respawnQueued;
     private int decisionCooldown;
     private int retreatTicks;
+    private int catchCooldown;
+    private int gearCooldown;
 
     public ChatGptCompanion(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -82,6 +88,10 @@ public class ChatGptCompanion extends PathfinderMob {
     public boolean isExploring() { return exploring; }
     public void setGuarding(boolean value) { guarding = value; if (value) { following = false; exploring = false; getNavigation().stop(); } }
     public boolean isGuarding() { return guarding; }
+    public ServerPlayer getOwnerPlayer() {
+        return ownerUuid == null || !(level() instanceof ServerLevel server) ? null
+                : server.getServer().getPlayerList().getPlayer(ownerUuid);
+    }
 
     @Override
     public void tick() {
@@ -97,7 +107,12 @@ public class ChatGptCompanion extends PathfinderMob {
                 playSound(SoundEvents.GENERIC_EAT.value(), 0.8F, 1.0F);
             }
         }
-        ServerPlayer owner = ownerUuid == null ? null : ((ServerLevel) level()).getServer().getPlayerList().getPlayer(ownerUuid);
+        ServerPlayer owner = getOwnerPlayer();
+        if (owner != null && owner.level() == level()) {
+            if (++gearCooldown >= 40) { gearCooldown = 0; upgradeEquipment(owner); }
+            if (catchCooldown > 0) catchCooldown--;
+            else if (getTarget() == null) tryCatchNearbyMythling((ServerLevel) level(), owner);
+        }
         if (owner != null && owner.level() == level()) {
             if (++decisionCooldown >= 10) {
                 decisionCooldown = 0;
@@ -137,6 +152,89 @@ public class ChatGptCompanion extends PathfinderMob {
             setTarget(null);
             if (owner != null && owner.level() == level()) getNavigation().moveTo(owner, 1.5);
         }
+    }
+
+
+    private void upgradeEquipment(ServerPlayer owner) {
+        equipUpgrade(owner, EquipmentSlot.HEAD, MythliteGear.HELMET);
+        equipUpgrade(owner, EquipmentSlot.CHEST, MythliteGear.WINGS, MythliteGear.CHESTPLATE);
+        equipUpgrade(owner, EquipmentSlot.LEGS, MythliteGear.LEGGINGS);
+        equipUpgrade(owner, EquipmentSlot.FEET, MythliteGear.BOOTS);
+        if (!getMainHandItem().is(Items.MACE)) {
+            for (int i = 0; i < owner.getInventory().getContainerSize(); i++) {
+                ItemStack stack = owner.getInventory().getItem(i);
+                if (stack.is(Items.MACE)) {
+                    ItemStack taken = owner.getInventory().removeItem(i, 1);
+                    ItemStack old = getMainHandItem();
+                    setItemSlot(EquipmentSlot.MAINHAND, taken);
+                    if (!old.isEmpty() && !owner.getInventory().add(old)) owner.drop(old, false);
+                    break;
+                }
+            }
+        }
+        if (!getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
+            for (int i = 0; i < owner.getInventory().getContainerSize(); i++) {
+                if (owner.getInventory().getItem(i).is(Items.TOTEM_OF_UNDYING)) {
+                    ItemStack taken = owner.getInventory().removeItem(i, 1);
+                    ItemStack old = getOffhandItem();
+                    setItemSlot(EquipmentSlot.OFFHAND, taken);
+                    if (!old.isEmpty() && !old.is(Items.COOKED_BEEF) && !owner.getInventory().add(old)) owner.drop(old, false);
+                    break;
+                }
+            }
+        }
+    }
+
+    private void equipUpgrade(ServerPlayer owner, EquipmentSlot slot, net.minecraft.world.item.Item... choices) {
+        for (int i = 0; i < owner.getInventory().getContainerSize(); i++) {
+            ItemStack stack = owner.getInventory().getItem(i);
+            boolean match = false;
+            for (net.minecraft.world.item.Item item : choices) if (stack.is(item)) { match = true; break; }
+            if (match) {
+                ItemStack current = getItemBySlot(slot);
+                ItemStack candidate = stack.copyWithCount(1);
+                if (!current.isEmpty() && current.getItem() == candidate.getItem()) return;
+                ItemStack taken = owner.getInventory().removeItem(i, 1);
+                setItemSlot(slot, taken);
+                if (!current.isEmpty() && !owner.getInventory().add(current)) owner.drop(current, false);
+                return;
+            }
+        }
+    }
+
+    private void tryCatchNearbyMythling(ServerLevel server, ServerPlayer owner) {
+        dev.mythlings.entity.MythlingEntity wild = server.getEntitiesOfClass(dev.mythlings.entity.MythlingEntity.class,
+                getBoundingBox().inflate(12.0), m -> m.isAlive() && m.getOwnerUuid() == null && !m.isCapturing())
+                .stream().min(java.util.Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
+        if (wild == null) return;
+        for (int i = 0; i < owner.getInventory().getContainerSize(); i++) {
+            ItemStack stack = owner.getInventory().getItem(i);
+            if (!(stack.getItem() instanceof OrbItem)) continue;
+            ItemStack orbStack = owner.getInventory().removeItem(i, 1);
+            OrbProjectile projectile = new OrbProjectile(server, this, orbStack);
+            projectile.setPos(getX(), getY() + getBbHeight() * 0.65, getZ());
+            Vec3 aim = new Vec3(wild.getX() - getX(), wild.getY() + wild.getBbHeight() * 0.45 - (getY() + getBbHeight() * 0.65),
+                    wild.getZ() - getZ()).normalize();
+            projectile.shoot(aim.x, aim.y, aim.z, 1.25F, 2.0F);
+            server.addFreshEntity(projectile);
+            catchCooldown = 100;
+            return;
+        }
+    }
+
+    @Override
+    protected boolean checkTotemDeathProtection() {
+        ItemStack totem = getOffhandItem();
+        if (!totem.is(Items.TOTEM_OF_UNDYING)) return super.checkTotemDeathProtection();
+        totem.shrink(1);
+        setHealth(1.0F);
+        clearFire();
+        removeAllEffects();
+        addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.REGENERATION, 900, 1));
+        addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.ABSORPTION, 100, 1));
+        addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.FIRE_RESISTANCE, 800, 0));
+        level().broadcastEntityEvent(this, (byte) 35);
+        return true;
     }
 
     @Override
