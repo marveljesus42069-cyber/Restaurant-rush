@@ -12,7 +12,7 @@ RIFT is a standalone Fabric mod. It has no runtime dependency on Mythlings and n
 
 ## Strategy tournament
 
-Each mode has 50 deterministic parameter genomes. When RIFT starts a real opponent encounter in a mode, it trials the next candidate. It scores the encounter using observed damage dealt, damage received, survival time, and whether the opponent was defeated. After the 50 candidates have been tried, RIFT uses that mode's highest-scoring candidate. AUTO blends its own learned candidate with the strongest specialist profile for the current matchup.
+Each mode has 50 deterministic parameter genomes. When RIFT starts a real opponent encounter in a mode, it trials the current candidate for three encounters. It scores the encounter using observed damage dealt, damage received, survival time, and whether the opponent was defeated. After the 50 candidates have been tried, RIFT uses that mode's highest-scoring candidate. AUTO blends its own learned candidate with the strongest specialist profile for the current matchup.
 
 The tournament reports live measured encounters; it does not fabricate simulated win rates. Tournament scores currently live in server memory and reset when the server restarts.
 
