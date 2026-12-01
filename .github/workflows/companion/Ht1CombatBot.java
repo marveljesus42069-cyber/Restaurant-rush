@@ -640,6 +640,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         private int enemyComboPressureTicks;
         private int enemyComboSprintAttacks;
         private int enemyComboAerialAttacks;
+        private int maceSlamCooldown;
         private int crystalEvadeTicks;
         private UUID lastCountedCrystal;
         private int phase;
@@ -660,6 +661,7 @@ public final class Ht1CombatBot extends PathfinderMob {
             var enemy = getTarget();
             if (enemy == null || !enemy.isAlive()) { setSprinting(false); return; }
             double distance = distanceToSqr(enemy);
+            if (maceSlamCooldown > 0) maceSlamCooldown--;
             lookControl.setLookAt(enemy, 35.0F, 35.0F);
 
             boolean enemySwinging = enemy.getAttackAnim(0.0F) > 0.55F;
@@ -1047,6 +1049,28 @@ public final class Ht1CombatBot extends PathfinderMob {
                     && opponentProfile.maceSightings >= 3
                     && enemy.getMainHandItem().is(Items.MACE)
                     && enemy.getDeltaMovement().y < -0.05;
+            // Set up a real falling mace hit against grounded, armored targets.
+            // The lead vector accounts for their current movement so the jump is
+            // aimed at where they are going, not where they were.
+            if (mace && maceSlamCooldown == 0 && onGround() && enemy.onGround()
+                    && enemy.getArmorValue() >= 12 && !enemy.isBlocking()
+                    && !enemyMaceDropThreat && !enemy.getMainHandItem().is(Items.MACE)
+                    && distance > 9.0 && distance < 36.0
+                    && level().getBlockState(blockPosition().above(2)).isAir()
+                    && getRandom().nextInt(3) == 0) {
+                Vec3 predictedTarget = enemy.position().add(enemy.getDeltaMovement().scale(3.0));
+                Vec3 toward = predictedTarget.subtract(position());
+                toward = new Vec3(toward.x, 0.0, toward.z);
+                if (toward.lengthSqr() > 0.01) {
+                    toward = toward.normalize();
+                    Vec3 current = getDeltaMovement();
+                    setDeltaMovement(current.x * 0.35 + toward.x * 0.28,
+                            0.68, current.z * 0.35 + toward.z * 0.28);
+                    setSprinting(true);
+                    maceSlamCooldown = 50;
+                    jumpResetCooldown = Math.max(jumpResetCooldown, 8);
+                }
+            }
             if (jumpResetCooldown == 0 && onGround() && !enemyMaceDropThreat
                     && distance < (mace ? 100.0 : 36.0)
                     && (enemy.getY() > getY() + 0.35
