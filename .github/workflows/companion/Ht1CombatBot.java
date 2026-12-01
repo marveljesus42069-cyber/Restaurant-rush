@@ -105,6 +105,25 @@ public final class Ht1CombatBot extends PathfinderMob {
         return sword;
     }
 
+    private boolean hasPlayerItem(net.minecraft.world.entity.LivingEntity entity,
+                                  net.minecraft.world.item.Item item) {
+        if (!(entity instanceof Player player)) return false;
+        var inventory = player.getInventory();
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            if (inventory.getItem(slot).is(item)) return true;
+        }
+        return false;
+    }
+
+    private boolean hasGroundSupport(Vec3 horizontalDirection) {
+        if (horizontalDirection.lengthSqr() < 0.001) return true;
+        Vec3 direction = new Vec3(horizontalDirection.x, 0.0, horizontalDirection.z).normalize();
+        net.minecraft.core.BlockPos ahead = net.minecraft.core.BlockPos.containing(
+                getX() + direction.x * 1.35, getY(), getZ() + direction.z * 1.35);
+        return level().getBlockState(ahead.below()).isSolid()
+                || level().getBlockState(ahead.below(2)).isSolid();
+    }
+
     private boolean hasNearlyBrokenArmor(net.minecraft.world.entity.LivingEntity entity) {
         for (EquipmentSlot slot : new EquipmentSlot[] {
                 EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
@@ -688,8 +707,8 @@ public final class Ht1CombatBot extends PathfinderMob {
             // Low-health survival decision: if no apple is currently available,
             // create space instead of repeatedly trading while one hit from death.
             // Re-enter once health recovers or the opponent is no longer close.
-            if (getHealth() <= getMaxHealth() * 0.30F && healCooldown > 0
-                    && distance < 36.0 && enemy.isAlive()) {
+            if (getHealth() <= getMaxHealth() * 0.15F && goldenAppleCharges <= 0
+                    && healCooldown > 0 && distance < 36.0 && enemy.isAlive()) {
                 Vec3 away = position().subtract(enemy.position());
                 away = new Vec3(away.x, 0.0, away.z);
                 if (away.lengthSqr() < 0.01) away = new Vec3(1.0, 0.0, 0.0);
@@ -753,6 +772,26 @@ public final class Ht1CombatBot extends PathfinderMob {
                 boolean maceThreat = opponentProfile != null && opponentProfile.maceSightings >= 3;
                 boolean opponentHasTotem = opponentProfile != null
                         && (opponentProfile.totemHeldTicks > 0 || opponentProfile.totemPops > 0);
+                boolean enemyHasPearl = hasPlayerItem(enemy, Items.ENDER_PEARL);
+                boolean enemyHasGapple = hasPlayerItem(enemy, Items.GOLDEN_APPLE);
+                boolean enemyHasCrystals = hasPlayerItem(enemy, Items.END_CRYSTAL);
+                boolean enemyHasAnchorKit = hasPlayerItem(enemy, Items.RESPAWN_ANCHOR)
+                        && hasPlayerItem(enemy, Items.GLOWSTONE);
+                if (enemyHasPearl && distance > 36.0 && distance < 225.0) {
+                    // A player with pearls can escape or flank; keep moving off-axis
+                    // instead of offering a stationary, predictable chase line.
+                    strafe = getRandom().nextBoolean() ? 1.0F : -1.0F;
+                }
+                if ((enemyHasCrystals || enemyHasAnchorKit) && distance < 64.0) {
+                    // Explosive kits demand constant lateral movement while RIFT
+                    // watches for an actual placed crystal or charged anchor.
+                    strafe = getRandom().nextBoolean() ? 1.0F : -1.0F;
+                }
+                if (enemyHasGapple && enemy.getHealth() < enemy.getMaxHealth() * 0.70F
+                        && distance < 64.0) {
+                    setSprinting(true);
+                    phaseTicks = Math.max(phaseTicks, 4);
+                }
                 // Opponents repeatedly swapping armor are likely changing combat sets;
                 // keep the weapon choice responsive instead of locking into a long phase.
                 if (opponentProfile != null && opponentProfile.armorChanges > 3)
@@ -836,7 +875,15 @@ public final class Ht1CombatBot extends PathfinderMob {
                     case 2 -> -strafe * 1.1F;
                     default -> strafe * 0.5F;
                 };
-                getMoveControl().strafe(forward, side);
+                float safeForward = forward;
+                float safeSide = side;
+                double yaw = getYRot() * Math.PI / 180.0;
+                Vec3 forwardVector = new Vec3(-Math.sin(yaw), 0.0, Math.cos(yaw)).scale(forward);
+                Vec3 sideVector = new Vec3(-Math.sin(yaw + Math.PI / 2.0), 0.0,
+                        Math.cos(yaw + Math.PI / 2.0)).scale(side);
+                if (forward > 0.1F && !hasGroundSupport(forwardVector)) safeForward = 0.0F;
+                if (Math.abs(side) > 0.1F && !hasGroundSupport(sideVector)) safeSide = 0.0F;
+                getMoveControl().strafe(safeForward, safeSide);
             }
 
             // Jump-reset timing: hop as a combo is about to reconnect, then sprint
