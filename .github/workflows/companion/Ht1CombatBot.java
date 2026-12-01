@@ -89,6 +89,13 @@ public final class Ht1CombatBot extends PathfinderMob {
     private int crystalSlamTicks;
     private UUID crystalSlamTarget;
     private int spearComboCooldown;
+    private int cartCooldown;
+    private int cartStage;
+    private int cartDelay;
+    private UUID cartTargetUuid;
+    private net.minecraft.core.BlockPos cartPlacement;
+    private net.minecraft.core.BlockPos cartFirePlacement;
+    private boolean nextInstaCart = true;
     private int windChargeCooldown;
     private int spearComboTicks;
     private int spearComboStage;
@@ -375,6 +382,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         tickPearlCombo();
         // A selected mode is exclusive: only auto enables every advanced combat system.
         if ("auto".equals(style) || "crystal".equals(style)) tickDoubleAnchor();
+        if ("auto".equals(style) || "cart".equals(style)) tickCartCombo();
         if ("auto".equals(style) || "crystal".equals(style)) {
             tickCrystalCombo();
             tickCrystalStunSlam();
@@ -446,6 +454,131 @@ public final class Ht1CombatBot extends PathfinderMob {
             setItemSlot(EquipmentSlot.CHEST, chestplateBeforeFlight);
             chestplateBeforeFlight = ItemStack.EMPTY;
         }
+    }
+
+    /**
+     * Cart PvP state machine. Alternates the two real cart techniques:
+     * Insta Cart fires a burning arrow before placing the rail/cart; Xbow Cart
+     * builds fire + rail + TNT minecart first, then shoots through the flame.
+     * The minecart is a real TNT minecart entity, so the arrow collision drives
+     * the vanilla detonation instead of faking an explosion at the target.
+     */
+    private void tickCartCombo() {
+        if (level().isClientSide()) return;
+        if (cartCooldown > 0) cartCooldown--;
+        if (cartStage == 1) {
+            if (--cartDelay > 0) return;
+            net.minecraft.world.entity.Entity found = cartTargetUuid == null
+                    ? null : level().getEntity(cartTargetUuid);
+            if (!(found instanceof net.minecraft.world.entity.LivingEntity enemy)
+                    || !enemy.isAlive() || cartPlacement == null
+                    || enemy.distanceToSqr(Vec3.atCenterOf(cartPlacement)) > 30.25
+                    || distanceToSqr(Vec3.atCenterOf(cartPlacement)) < 72.25
+                    || !level().getBlockState(cartPlacement).isAir()
+                    || !level().getBlockState(cartPlacement.below()).isSolid()) {
+                resetCartCombo(60);
+                return;
+            }
+            if (placeTntMinecart(cartPlacement)) resetCartCombo(180);
+            else resetCartCombo(60);
+            return;
+        }
+        if (cartStage != 0 || cartCooldown > 0 || isInWater() || isInLava()
+                || !onGround()) return;
+        var enemy = getTarget();
+        if (enemy == null || !enemy.isAlive()) return;
+        double distance = distanceToSqr(enemy);
+        if (distance < 64.0 || distance > 625.0) return;
+
+        // Aim at where the opponent is likely to be when the cart detonates.
+        Vec3 predicted = enemy.position().add(enemy.getDeltaMovement().scale(3.0));
+        net.minecraft.core.BlockPos railPos = net.minecraft.core.BlockPos.containing(
+                predicted.x, enemy.getY(), predicted.z);
+        if (!level().getBlockState(railPos).isAir()
+                || !level().getBlockState(railPos.below()).isSolid()
+                || distanceToSqr(Vec3.atCenterOf(railPos)) < 72.25
+                || enemy.distanceToSqr(Vec3.atCenterOf(railPos)) > 30.25) return;
+
+        Vec3 cartCenter = Vec3.atCenterOf(railPos).add(0.0, 0.05, 0.0);
+        Vec3 eye = getEyePosition();
+        Vec3 aim = cartCenter.subtract(eye);
+        if (aim.lengthSqr() < 1.0) return;
+        aim = aim.normalize();
+
+        if (nextInstaCart) {
+            // Insta Cart: commit the burning projectile first, then place the
+            // rail and TNT minecart during its flight window.
+            var arrow = net.minecraft.world.entity.EntityType.ARROW.create(level());
+            if (arrow == null) return;
+            arrow.setOwner(this);
+            arrow.setPos(eye.x, eye.y - 0.12, eye.z);
+            arrow.shoot(aim.x, aim.y, aim.z, 3.15F, 0.25F);
+            arrow.setSecondsOnFire(100);
+            if (!level().addFreshEntity(arrow)) return;
+            cartPlacement = railPos;
+            cartTargetUuid = enemy.getUUID();
+            cartStage = 1;
+            cartDelay = 2;
+            cartCooldown = 200;
+            nextInstaCart = false;
+            setSprinting(false);
+            getNavigation().stop();
+            return;
+        }
+
+        // Xbow Cart: prepare a fire block in the projectile lane, place the
+        // rail/cart, then send a normal arrow through the flame into the cart.
+        Vec3 firePoint = eye.add(cartCenter.subtract(eye).scale(0.72));
+        net.minecraft.core.BlockPos firePos = net.minecraft.core.BlockPos.containing(
+                firePoint.x, firePoint.y, firePoint.z);
+        if (!level().getBlockState(firePos).isAir()
+                || !level().getBlockState(firePos.below()).isSolid()) return;
+        if (!level().setBlockAndUpdate(firePos,
+                net.minecraft.world.level.block.Blocks.FIRE.defaultBlockState())) return;
+        if (!placeTntMinecart(railPos)) {
+            level().removeBlock(firePos, false);
+            return;
+        }
+        var arrow = net.minecraft.world.entity.EntityType.ARROW.create(level());
+        if (arrow == null) {
+            level().removeBlock(firePos, false);
+            return;
+        }
+        arrow.setOwner(this);
+        arrow.setPos(eye.x, eye.y - 0.12, eye.z);
+        arrow.shoot(aim.x, aim.y, aim.z, 3.15F, 0.0F);
+        if (!level().addFreshEntity(arrow)) level().removeBlock(firePos, false);
+        cartCooldown = 220;
+        nextInstaCart = true;
+        setSprinting(false);
+        getNavigation().stop();
+    }
+
+    private boolean placeTntMinecart(net.minecraft.core.BlockPos railPos) {
+        if (!level().getBlockState(railPos).isAir()
+                || !level().getBlockState(railPos.below()).isSolid()) return false;
+        if (!level().setBlockAndUpdate(railPos,
+                net.minecraft.world.level.block.Blocks.RAIL.defaultBlockState())) return false;
+        var cart = net.minecraft.world.entity.EntityType.TNT_MINECART.create(level());
+        if (cart == null) {
+            level().removeBlock(railPos, false);
+            return false;
+        }
+        cart.setPos(railPos.getX() + 0.5, railPos.getY() + 0.1, railPos.getZ() + 0.5);
+        if (!level().addFreshEntity(cart)) {
+            level().removeBlock(railPos, false);
+            return false;
+        }
+        return true;
+    }
+
+    private void resetCartCombo(int cooldown) {
+        cartStage = 0;
+        cartDelay = 0;
+        cartTargetUuid = null;
+        cartPlacement = null;
+        cartFirePlacement = null;
+        cartCooldown = cooldown;
     }
 
     /**
