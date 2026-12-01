@@ -1,10 +1,10 @@
-name: Build Mythlings Mod
+name: Build Mythlings Wings Mod
 
 on:
   push:
     paths:
+      - "mythlings-mod-source-wings.zip"
       - ".github/workflows/build.yml"
-      - "mythlings-mod-source-session7.zip"
   workflow_dispatch:
 
 permissions:
@@ -14,14 +14,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout this build repository
+      - name: Checkout build repository
         uses: actions/checkout@v4
-      - name: Checkout Mythlings source
-        uses: actions/checkout@v4
-        with:
-          repository: marveljesus42069-cyber/Mythlings-mod
-          ref: main
-          path: mythlings-source
+      - name: Extract the uploaded Wings source
+        run: |
+          test -f mythlings-mod-source-wings.zip
+          unzip -q mythlings-mod-source-wings.zip -d source
+          test -f source/mythlings-mod/build.gradle
       - name: Set up Java 25
         uses: actions/setup-java@v4
         with:
@@ -32,7 +31,7 @@ jobs:
         with:
           gradle-version: "9.8.0"
       - name: Run core tests
-        working-directory: mythlings-source
+        working-directory: source/mythlings-mod
         run: |
           mkdir -p build/core-test-classes
           javac -d build/core-test-classes src/main/java/dev/mythlings/core/*.java src/test/java/*.java
@@ -41,12 +40,12 @@ jobs:
             java -cp build/core-test-classes "$cls"
           done
       - name: Build Fabric mod
-        working-directory: mythlings-source
+        working-directory: source/mythlings-mod
         run: gradle assemble --no-daemon
-      - name: Upload mod JAR
+      - name: Upload Wings mod JAR
         uses: actions/upload-artifact@v4
         with:
-          name: mythlings-fabric-jar
-          path: mythlings-source/build/libs/*.jar
+          name: mythlings-wings-fabric-jar
+          path: source/mythlings-mod/build/libs/*.jar
           if-no-files-found: error
           retention-days: 14
