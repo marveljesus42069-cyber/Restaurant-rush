@@ -1,5 +1,7 @@
 package dev.rift.entity;
 
+import dev.rift.ai.RiftStrategyLab;
+
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.EntityType;
@@ -53,6 +55,14 @@ public final class RiftCombatBot extends PathfinderMob {
 
     private UUID ownerUuid;
     private String style = "auto";
+    private RiftStrategyLab.Genome strategyGenome = RiftStrategyLab.beginEncounter("auto");
+    private RiftStrategyLab.Genome activeGenome = strategyGenome;
+    private UUID strategyTargetUuid;
+    private float strategyLastEnemyHealth;
+    private float strategyLastOwnHealth = 20.0F;
+    private double strategyDamageDealt;
+    private double strategyDamageTaken;
+    private int strategyTicks;
     private int shieldBlockTicks;
     private int healCooldown;
     private int goldenAppleCharges = 2;
@@ -322,7 +332,11 @@ public final class RiftCombatBot extends PathfinderMob {
     public UUID getOwnerUuid() { return ownerUuid; }
 
     public void setStyle(String requested) {
+        finishStrategyTrial(false);
         style = requested == null ? "auto" : requested.toLowerCase(java.util.Locale.ROOT);
+        strategyTargetUuid = null;
+        strategyGenome = RiftStrategyLab.beginEncounter(style);
+        activeGenome = strategyGenome;
         ItemStack weapon = switch (style) {
             case "axe" -> new ItemStack(Items.NETHERITE_AXE);
             case "mace" -> createBreachMace();
@@ -334,6 +348,44 @@ public final class RiftCombatBot extends PathfinderMob {
     }
 
     public String getStyle() { return style; }
+
+    private void updateStrategyTrial(net.minecraft.world.entity.LivingEntity enemy) {
+        if (enemy == null) {
+            finishStrategyTrial(false);
+            return;
+        }
+        if (!enemy.isAlive()) {
+            finishStrategyTrial(true);
+            return;
+        }
+        if (strategyTargetUuid == null || !strategyTargetUuid.equals(enemy.getUUID())) {
+            finishStrategyTrial(false);
+            strategyTargetUuid = enemy.getUUID();
+            strategyGenome = RiftStrategyLab.beginEncounter(style);
+            strategyLastEnemyHealth = enemy.getHealth();
+            strategyLastOwnHealth = getHealth();
+            strategyDamageDealt = 0.0;
+            strategyDamageTaken = 0.0;
+            strategyTicks = 0;
+        } else {
+            strategyDamageDealt += Math.max(0.0F, strategyLastEnemyHealth - enemy.getHealth());
+            strategyDamageTaken += Math.max(0.0F, strategyLastOwnHealth - getHealth());
+            strategyLastEnemyHealth = enemy.getHealth();
+            strategyLastOwnHealth = getHealth();
+            strategyTicks++;
+        }
+        activeGenome = "auto".equals(style)
+                ? RiftStrategyLab.fusedFor(enemy, distanceToSqr(enemy), strategyGenome)
+                : strategyGenome;
+    }
+
+    private void finishStrategyTrial(boolean won) {
+        if (strategyTargetUuid == null || strategyGenome == null) return;
+        RiftStrategyLab.record(style, strategyGenome.id(), strategyDamageDealt,
+                strategyDamageTaken, strategyTicks, won);
+        strategyTargetUuid = null;
+        strategyTicks = 0;
+    }
 
     /**
      * Attribute swap: RIFT switches between a slightly faster pursuit profile
@@ -366,7 +418,8 @@ public final class RiftCombatBot extends PathfinderMob {
 
     @Override public void tick() {
         super.tick();
-        if (level().isClientSide() || !isAlive()) return;
+        if (level().isClientSide()) return;
+        if (!isAlive()) { finishStrategyTrial(false); return; }
         updateCombatAttributes();
         if (healCooldown > 0) healCooldown--;
         maintainEquipment();
@@ -491,12 +544,12 @@ public final class RiftCombatBot extends PathfinderMob {
         if (distance < 64.0 || distance > 625.0) return;
 
         // Aim at where the opponent is likely to be when the cart detonates.
-        Vec3 predicted = enemy.position().add(enemy.getDeltaMovement().scale(3.0));
+        Vec3 predicted = enemy.position().add(enemy.getDeltaMovement().scale(activeGenome.predictionTicks()));
         net.minecraft.core.BlockPos railPos = net.minecraft.core.BlockPos.containing(
                 predicted.x, enemy.getY(), predicted.z);
         if (!level().getBlockState(railPos).isAir()
                 || !level().getBlockState(railPos.below()).isSolid()
-                || distanceToSqr(Vec3.atCenterOf(railPos)) < 72.25
+                || distanceToSqr(Vec3.atCenterOf(railPos)) < Math.pow(6.0 + activeGenome.explosiveSafety(), 2.0)
                 || enemy.distanceToSqr(Vec3.atCenterOf(railPos)) > 30.25) return;
 
         Vec3 cartCenter = Vec3.atCenterOf(railPos).add(0.0, 0.05, 0.0);
@@ -1017,6 +1070,7 @@ public final class RiftCombatBot extends PathfinderMob {
         @Override public void tick() {
             super.tick();
             var enemy = getTarget();
+            updateStrategyTrial(enemy);
             if (enemy == null || !enemy.isAlive()) { setSprinting(false); return; }
             double distance = distanceToSqr(enemy);
             if (maceSlamCooldown > 0) maceSlamCooldown--;
@@ -1383,7 +1437,8 @@ public final class RiftCombatBot extends PathfinderMob {
                     phaseTicks = 10 + getRandom().nextInt(6);
                     noProgressWindows = 0;
                 }
-                if (distance > 4.0 && distance < 225.0 && getRandom().nextInt(4) != 0) {
+                if (distance > 4.0 && distance < 225.0
+                        && getRandom().nextFloat() < Math.min(0.9F, 0.25F * activeGenome.aggression())) {
                     setSprinting(true);
                     sprintReset = 0;
                 } else if (getRandom().nextBoolean()) {
@@ -1404,10 +1459,10 @@ public final class RiftCombatBot extends PathfinderMob {
                     default -> 0.7F;
                 };
                 float side = switch (phase) {
-                    case 0 -> strafe * (axe && shield ? 0.08F : 0.22F);
-                    case 1, 3 -> strafe * (mace ? 0.32F : 0.42F);
-                    case 2 -> -strafe * 0.48F;
-                    default -> strafe * 0.5F;
+                    case 0 -> strafe * activeGenome.strafeScale() * (axe && shield ? 0.08F : 0.22F);
+                    case 1, 3 -> strafe * activeGenome.strafeScale() * (mace ? 0.32F : 0.42F);
+                    case 2 -> -strafe * activeGenome.strafeScale() * 0.48F;
+                    default -> strafe * activeGenome.strafeScale() * 0.5F;
                 };
                 float safeForward = forward;
                 float safeSide = side;
@@ -1419,7 +1474,7 @@ public final class RiftCombatBot extends PathfinderMob {
                 if (Math.abs(side) > 0.1F && !hasGroundSupport(sideVector)) safeSide = 0.0F;
                 // Use one movement controller at a time: navigation at range,
                 // controlled strafing in the actual melee pocket.
-                if (distance < 36.0) getNavigation().stop();
+                if (distance < activeGenome.preferredRange() * activeGenome.preferredRange()) getNavigation().stop();
                 getMoveControl().strafe(safeForward, safeSide);
             }
 
@@ -1437,7 +1492,7 @@ public final class RiftCombatBot extends PathfinderMob {
                     && !enemyMaceDropThreat && !enemy.getMainHandItem().is(Items.MACE)
                     && distance > 9.0 && distance < 36.0
                     && level().getBlockState(blockPosition().above(2)).isAir()
-                    && getRandom().nextInt(3) == 0) {
+                    && getRandom().nextFloat() < activeGenome.jumpChance()) {
                 Vec3 predictedTarget = enemy.position().add(enemy.getDeltaMovement().scale(3.0));
                 Vec3 toward = predictedTarget.subtract(position());
                 toward = new Vec3(toward.x, 0.0, toward.z);
@@ -1454,7 +1509,8 @@ public final class RiftCombatBot extends PathfinderMob {
             boolean usefulJumpWindow = !enemy.onGround()
                     || enemy.getY() > getY() + 0.65
                     || (enemyComboPressureTicks > 0 && distance > 9.0 && distance < 30.0)
-                    || (distance > 16.0 && distance < 30.0 && getRandom().nextInt(12) == 0);
+                    || (distance > 16.0 && distance < 30.0
+                    && getRandom().nextFloat() < activeGenome.jumpChance());
             if (jumpResetCooldown == 0 && onGround() && !enemyMaceDropThreat
                     && distance < 49.0 && usefulJumpWindow) {
                 jumpControl.jump();
@@ -1466,7 +1522,7 @@ public final class RiftCombatBot extends PathfinderMob {
             // quick re-engage. Vanilla attack cooldown still governs actual hit rate.
             if (comboCooldown == 0 && distance < 16.0 && phaseTicks > 0) {
                 comboStage = (comboStage + 1) % 3;
-                comboCooldown = 3 + getRandom().nextInt(3);
+                comboCooldown = Math.max(2, Math.round((3 + getRandom().nextInt(3)) / activeGenome.comboTempo()));
                 if (comboStage == 0) setSprinting(true);
                 else if (comboStage == 1) getMoveControl().strafe(0.35F, strafe);
                 else getMoveControl().strafe(1.0F, -strafe * 0.55F);
@@ -1475,11 +1531,11 @@ public final class RiftCombatBot extends PathfinderMob {
                 // Lead a moving target slightly so pursuit cuts off its path
                 // instead of repeatedly aiming at the position it just left.
                 Vec3 targetMotion = enemy.getDeltaMovement();
-                double leadTicks = Math.min(6.0, Math.sqrt(distance) * 0.35);
+                double leadTicks = Math.min(activeGenome.predictionTicks(), Math.sqrt(distance) * 0.35);
                 double leadX = Math.max(-1.5, Math.min(1.5, targetMotion.x * leadTicks));
                 double leadZ = Math.max(-1.5, Math.min(1.5, targetMotion.z * leadTicks));
                 getNavigation().moveTo(enemy.getX() + leadX, enemy.getY(),
-                        enemy.getZ() + leadZ, 1.25 + getRandom().nextDouble() * 0.55);
+                        enemy.getZ() + leadZ, 1.15 + activeGenome.aggression() * 0.2 + getRandom().nextDouble() * 0.25);
             }
         }
 
