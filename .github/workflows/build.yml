@@ -1,4 +1,4 @@
-name: Build Mythlings + ChatGPT Companion
+name: Build separate Mythlings and Bots mods
 
 on:
   push:
@@ -31,7 +31,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.8.0"
-      - name: Patch Minecraft 26.2 APIs and install ChatGPT companion
+      - name: Patch Mythlings APIs and prepare separate Bots add-on
         working-directory: source/mythlings-mod
         run: |
           python3 - <<'PY'
@@ -63,50 +63,32 @@ jobs:
           skin_path.write_bytes(base64.b64decode(skin))
 
 
-          # Let the companion's owner receive Mythlings it catches with an orb.
-          p = Path("src/main/java/dev/mythlings/entity/OrbProjectile.java")
-          s = p.read_text()
-          s = s.replace("m.beginCapture(tier, success, getOwner() instanceof Player p ? p : null, this);",
-                        "Player catcher = getOwner() instanceof Player p ? p : getOwner() instanceof ChatGptCompanion c ? c.getOwnerPlayer() : null;\n        m.beginCapture(tier, success, catcher, this);")
-          p.write_text(s)
-
-          p = Path("src/main/java/dev/mythlings/Mythlings.java")
-          s = p.read_text()
-          s = s.replace("import dev.mythlings.entity.MythlingEntity;",
-                        "import dev.mythlings.entity.MythlingEntity;\nimport dev.mythlings.entity.ChatGptCompanion;\nimport dev.mythlings.entity.Ht1CombatBot;\nimport dev.mythlings.entity.CompanionRespawns;\nimport dev.mythlings.world.ChatGptCommand;\nimport dev.mythlings.world.Ht1Command;\nimport net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;")
-          s = s.replace("public static EntityType<OrbProjectile> ORB_PROJECTILE;",
-                        "public static EntityType<OrbProjectile> ORB_PROJECTILE;\n    public static EntityType<ChatGptCompanion> CHATGPT_COMPANION;\n    public static EntityType<Ht1CombatBot> HT1_COMBAT_BOT;")
-          marker = "        registerCreativeTab();"
-          registration = """
-                  ResourceKey<EntityType<?>> companionKey = ResourceKey.create(Registries.ENTITY_TYPE, id("chatgpt_companion"));
-                  CHATGPT_COMPANION = Registry.register(BuiltInRegistries.ENTITY_TYPE, companionKey,
-                          EntityType.Builder.of(ChatGptCompanion::new, MobCategory.CREATURE)
-                                  .sized(0.6f, 1.8f).clientTrackingRange(10).updateInterval(2).build(companionKey));
-                  FabricDefaultAttributeRegistry.register(CHATGPT_COMPANION, ChatGptCompanion.createCompanionAttributes());
-                  ResourceKey<EntityType<?>> ht1Key = ResourceKey.create(Registries.ENTITY_TYPE, id("ht1_combat_bot"));
-                  HT1_COMBAT_BOT = Registry.register(BuiltInRegistries.ENTITY_TYPE, ht1Key,
-                          EntityType.Builder.of(Ht1CombatBot::new, MobCategory.CREATURE)
-                                  .sized(0.6f, 1.8f).clientTrackingRange(10).updateInterval(2).build(ht1Key));
-                  FabricDefaultAttributeRegistry.register(HT1_COMBAT_BOT, Ht1CombatBot.createAttributes());
-                  CompanionRespawns.register();
-                  ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
-                          !(entity instanceof ChatGptCompanion companion) || companion.tryUseTotem(amount));
-                  ChatGptCommand.register();
-                  Ht1Command.register();
-          """
-          if "CHATGPT_COMPANION = Registry.register" not in s:
-              s = s.replace(marker, marker + "\n" + registration)
-          p.write_text(s)
-
-          p = Path("src/main/java/dev/mythlings/MythlingsClient.java")
-          s = p.read_text()
-          s = s.replace("import dev.mythlings.client.MythlingRenderer;",
-                        "import dev.mythlings.client.MythlingRenderer;\nimport dev.mythlings.client.ChatGptCompanionRenderer;\nimport dev.mythlings.client.Ht1CombatBotRenderer;\nimport dev.mythlings.client.ChatGptCompanionModel;\nimport dev.mythlings.client.MythlingModelLayers;")
-          marker = "        EntityRendererRegistry.register(Mythlings.ORB_PROJECTILE, ThrownItemRenderer::new);"
-          renderer = "        EntityRendererRegistry.register(Mythlings.CHATGPT_COMPANION, ChatGptCompanionRenderer::new);\n        EntityRendererRegistry.register(Mythlings.HT1_COMBAT_BOT, Ht1CombatBotRenderer::new);"
-          if "ChatGptCompanionRenderer::new" not in s:
-              s = s.replace(marker, renderer + "\n" + marker)
-          p.write_text(s)
+          # Keep Mythlings registration untouched. The companion classes compile against
+          # Mythlings APIs but are packaged into their own dependent Fabric mod.
+          skin = Path("../../.github/workflows/companion/chatgpt.png.b64").read_text().strip()
+          addon_resources = Path("build/companion-resources/assets/mythlings_chatgpt_bots/textures/entity")
+          addon_resources.mkdir(parents=True, exist_ok=True)
+          (addon_resources / "chatgpt.png").write_bytes(base64.b64decode(skin))
+          import json
+          metadata = {
+              "schemaVersion": 1,
+              "id": "mythlings_chatgpt_bots",
+              "version": "1.0.0",
+              "name": "Mythlings ChatGPT & HT1 Bots",
+              "description": "Standalone companion and HT1 combat bots add-on for Mythlings.",
+              "environment": "*",
+              "entrypoints": {
+                  "main": ["dev.mythlings.companion.CompanionMod"],
+                  "client": ["dev.mythlings.companion.CompanionClient"]
+              },
+              "depends": {
+                  "fabricloader": ">=0.19.5",
+                  "minecraft": "~26.2",
+                  "fabric-api": "*",
+                  "mythlings": "*"
+              }
+          }
+          Path("build/companion-resources/fabric.mod.json").write_text(json.dumps(metadata, indent=2))
           PY
       - name: Run core tests
         working-directory: source/mythlings-mod
@@ -120,10 +102,45 @@ jobs:
       - name: Build Fabric mod
         working-directory: source/mythlings-mod
         run: gradle assemble --no-daemon
-      - name: Upload ChatGPT companion JAR
+      - name: Package separate Mythlings and Bots JARs
+        working-directory: source/mythlings-mod
+        run: |
+          cat >> build.gradle <<'GRADLE'
+
+          tasks.named('jar') {
+              exclude 'dev/mythlings/entity/ChatGptCompanion*.class'
+              exclude 'dev/mythlings/entity/CompanionRespawns*.class'
+              exclude 'dev/mythlings/entity/Ht1CombatBot*.class'
+              exclude 'dev/mythlings/world/ChatGptCommand*.class'
+              exclude 'dev/mythlings/world/Ht1Command*.class'
+              exclude 'dev/mythlings/client/ChatGptCompanionModel*.class'
+              exclude 'dev/mythlings/client/ChatGptCompanionRenderer*.class'
+              exclude 'dev/mythlings/client/Ht1CombatBotRenderer*.class'
+          }
+
+          tasks.register('companionJar', Jar) {
+              dependsOn tasks.named('classes')
+              archiveBaseName = 'mythlings-chatgpt-ht1-bots'
+              archiveVersion = '1.0.0'
+              from(sourceSets.main.output) {
+                  include 'dev/mythlings/entity/ChatGptCompanion*.class'
+                  include 'dev/mythlings/entity/CompanionRespawns*.class'
+                  include 'dev/mythlings/entity/Ht1CombatBot*.class'
+                  include 'dev/mythlings/world/ChatGptCommand*.class'
+                  include 'dev/mythlings/world/Ht1Command*.class'
+                  include 'dev/mythlings/client/ChatGptCompanionModel*.class'
+                  include 'dev/mythlings/client/ChatGptCompanionRenderer*.class'
+                  include 'dev/mythlings/client/Ht1CombatBotRenderer*.class'
+                  include 'dev/mythlings/companion/**'
+              }
+              from('build/companion-resources')
+          }
+          GRADLE
+          gradle assemble companionJar --no-daemon
+      - name: Upload separate mod JARs
         uses: actions/upload-artifact@v4
         with:
-          name: mythlings-chatgpt-companion-fabric-jar
+          name: mythlings-and-bots-separate-jars
           path: source/mythlings-mod/build/libs/*.jar
           if-no-files-found: error
           retention-days: 14
