@@ -3,6 +3,7 @@ package dev.mythlings.entity;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.PathfinderMob;
@@ -38,6 +39,11 @@ public final class Ht1CombatBot extends PathfinderMob {
         int weaponSwitches;
         int maceSightings;
         int crystalThreats;
+        int totemPops;
+        int totemHeldTicks;
+        float lastHealth = 20.0F;
+        int armorChanges;
+        int lastArmor = -1;
         String lastWeapon = "";
         boolean wasSprinting;
         double lastX;
@@ -434,6 +440,19 @@ public final class Ht1CombatBot extends PathfinderMob {
                 targetJumpCount = 0;
                 previousTargetAirborne = false;
             }
+            // Read equipment changes and survival resources as part of the opponent model.
+            if (opponentProfile != null) {
+                int armor = enemy.getArmorValue();
+                if (opponentProfile.lastArmor >= 0 && armor != opponentProfile.lastArmor)
+                    opponentProfile.armorChanges = Math.min(100, opponentProfile.armorChanges + 1);
+                opponentProfile.lastArmor = armor;
+                boolean hasTotem = enemy.getMainHandItem().is(Items.TOTEM_OF_UNDYING)
+                        || enemy.getOffhandItem().is(Items.TOTEM_OF_UNDYING);
+                if (hasTotem) opponentProfile.totemHeldTicks = Math.min(200, opponentProfile.totemHeldTicks + 1);
+                if (enemy.isAlive() && opponentProfile.lastHealth > 1.0F && enemy.getHealth() <= 1.0F)
+                    opponentProfile.totemPops = Math.min(20, opponentProfile.totemPops + 1);
+                opponentProfile.lastHealth = enemy.getHealth();
+            }
             // Learn lateral movement and sprint-reset habits from actual movement.
             if (opponentProfile != null) {
                 double dx = enemy.getX() - opponentProfile.lastX;
@@ -472,6 +491,15 @@ public final class Ht1CombatBot extends PathfinderMob {
             previousTargetAirborne = targetAirborne;
             if (aerialMemoryTicks > 0) aerialMemoryTicks--;
 
+            // Crystal and charged-anchor awareness: leave the blast zone instead of
+            // trying to trade hits while an explosive is armed nearby.
+            boolean explosiveDanger = evadeExplosiveThreats();
+            if (explosiveDanger) {
+                setSprinting(true);
+                getNavigation().stop();
+                return;
+            }
+
             // Do not cancel a golden-apple use to attack.
             if (healing) { setSprinting(false); getNavigation().stop(); return; }
 
@@ -509,6 +537,17 @@ public final class Ht1CombatBot extends PathfinderMob {
                 boolean jumpHabit = aerialMemoryTicks >= 8 || (targetJumpCount >= 3 && targetAirborne);
                 boolean armoredTarget = enemy.getArmorValue() >= 15;
                 boolean maceThreat = opponentProfile != null && opponentProfile.maceSightings >= 3;
+                boolean opponentHasTotem = opponentProfile != null
+                        && (opponentProfile.totemHeldTicks > 0 || opponentProfile.totemPops > 0);
+                // Opponents repeatedly swapping armor are likely changing combat sets;
+                // keep the weapon choice responsive instead of locking into a long phase.
+                if (opponentProfile != null && opponentProfile.armorChanges > 3)
+                    decisionTicks = Math.min(decisionTicks, 1);
+                if (opponentHasTotem && distance < 36.0) {
+                    // A totem user is harder to finish in one burst: keep moving and
+                    // avoid predictable stationary swings while maintaining pressure.
+                    strafe = getRandom().nextBoolean() ? 1.0F : -1.0F;
+                }
                 ItemStack counterWeapon = shieldHabit ? new ItemStack(Items.NETHERITE_AXE)
                         : (aerialOpening || jumpHabit || armoredTarget) ? new ItemStack(Items.MACE)
                         : new ItemStack(Items.NETHERITE_SWORD);
@@ -587,6 +626,44 @@ public final class Ht1CombatBot extends PathfinderMob {
             }
             if (distance > 12.0 && getRandom().nextInt(7) == 0)
                 getNavigation().moveTo(enemy, 1.25 + getRandom().nextDouble() * 0.55);
+        }
+
+        private boolean evadeExplosiveThreats() {
+            EndCrystal crystal = level().getEntitiesOfClass(EndCrystal.class,
+                    getBoundingBox().inflate(6.0), e -> e.isAlive())
+                    .stream().min(java.util.Comparator.comparingDouble(Ht1CombatBot.this::distanceToSqr))
+                    .orElse(null);
+            net.minecraft.core.BlockPos chargedAnchor = null;
+            if (anchorStage == 0) {
+                net.minecraft.core.BlockPos origin = blockPosition();
+                for (int dx = -4; dx <= 4 && chargedAnchor == null; dx++)
+                    for (int dy = -2; dy <= 2 && chargedAnchor == null; dy++)
+                        for (int dz = -4; dz <= 4; dz++) {
+                            net.minecraft.core.BlockPos pos = origin.offset(dx, dy, dz);
+                            var state = level().getBlockState(pos);
+                            if (state.is(net.minecraft.world.level.block.Blocks.RESPAWN_ANCHOR)
+                                    && state.getValue(net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE) > 0
+                                    && pos.distToCenterSqr(position()) < 25.0) {
+                                chargedAnchor = pos;
+                                break;
+                            }
+                        }
+            }
+            Vec3 threat = crystal != null ? crystal.position()
+                    : chargedAnchor != null ? Vec3.atCenterOf(chargedAnchor) : null;
+            if (threat == null) return false;
+            Vec3 away = position().subtract(threat);
+            away = new Vec3(away.x, 0.0, away.z);
+            if (away.lengthSqr() < 0.001) away = new Vec3(1.0, 0.0, 0.0);
+            away = away.normalize();
+            Vec3 side = new Vec3(-away.z, 0.0, away.x).scale(strafe);
+            Vec3 velocity = getDeltaMovement();
+            setDeltaMovement(velocity.x * 0.35 + away.x * 0.38 + side.x * 0.16,
+                    velocity.y, velocity.z * 0.35 + away.z * 0.38 + side.z * 0.16);
+            if (opponentProfile != null && crystal != null)
+                opponentProfile.crystalThreats = Math.min(100, opponentProfile.crystalThreats + 1);
+            crystalEvadeTicks = 6;
+            return true;
         }
 
         @Override public void stop() { super.stop(); setSprinting(false); }
