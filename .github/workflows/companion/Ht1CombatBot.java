@@ -50,7 +50,9 @@ public final class Ht1CombatBot extends PathfinderMob {
         goalSelector.addGoal(0, new FloatGoal(this));
         goalSelector.addGoal(1, new AdaptiveFightGoal());
         targetSelector.addGoal(0, new HurtByTargetGoal(this));
-        targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Monster.class, true));
+        // This is an enemy bot: actively hunt nearby players, including its summoner.
+        targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Player.class, true));
+        targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Monster.class, true));
     }
 
     public void setOwnerUuid(UUID id) { ownerUuid = id; }
