@@ -80,7 +80,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         super(type, level);
         setPathfindingMalus(PathType.LAVA, 24.0F);
         setPersistenceRequired();
-        setCustomName(net.minecraft.network.chat.Component.literal("HT1 Fighter"));
+        setCustomName(net.minecraft.network.chat.Component.literal("RIFT"));
         setCustomNameVisible(true);
         setItemSlot(EquipmentSlot.MAINHAND, createSharpnessKnockbackSword());
         setItemSlot(EquipmentSlot.HEAD, protectFour(new ItemStack(Items.NETHERITE_HELMET)));
@@ -686,11 +686,11 @@ public final class Ht1CombatBot extends PathfinderMob {
                 decisionTicks = 2 + getRandom().nextInt(7);
                 phaseTicks = 4 + getRandom().nextInt(10);
                 if (getRandom().nextInt(3) == 0) strafe = -strafe;
-                // Weighted, randomized phases rather than a repeating combo script.
-                if (hurt && getRandom().nextInt(3) == 0) phase = 4; // disengage briefly
-                else if (axe && shield) phase = getRandom().nextInt(3) == 0 ? 2 : 0;
+                // RIFT does not panic-disengage when hurt: he keeps pressure on
+                // the opponent and changes angles instead of backing away.
+                if (axe && shield) phase = getRandom().nextInt(3) == 0 ? 2 : 0;
                 else if (mace) phase = getRandom().nextInt(4) == 0 ? 3 : getRandom().nextInt(3);
-                else phase = getRandom().nextInt(5);
+                else phase = getRandom().nextInt(4);
                 // Repeated no-progress exchanges trigger a deliberate tactical
                 // switch: change the strafe side and use a wider/angled entry.
                 if (noProgressWindows >= 2) {
@@ -717,14 +717,12 @@ public final class Ht1CombatBot extends PathfinderMob {
                     case 1 -> 0.45F;
                     case 2 -> 0.15F;
                     case 3 -> 0.75F;
-                    case 4 -> -0.5F;
                     default -> 0.7F;
                 };
                 float side = switch (phase) {
                     case 0 -> strafe * (axe && shield ? 0.1F : 0.45F);
                     case 1, 3 -> strafe * (mace ? 0.65F : 1.0F);
                     case 2 -> -strafe * 1.1F;
-                    case 4 -> -strafe * 0.85F;
                     default -> strafe * 0.5F;
                 };
                 getMoveControl().strafe(forward, side);
