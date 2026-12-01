@@ -48,24 +48,40 @@ public final class Ht1CombatBot extends PathfinderMob {
         setPersistenceRequired();
         setCustomName(net.minecraft.network.chat.Component.literal("HT1 Fighter"));
         setCustomNameVisible(true);
-        setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.NETHERITE_SWORD));
-        setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.NETHERITE_HELMET));
-        setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
-        setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.NETHERITE_LEGGINGS));
-        setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.NETHERITE_BOOTS));
+        setItemSlot(EquipmentSlot.MAINHAND, createSharpnessKnockbackSword());
+        setItemSlot(EquipmentSlot.HEAD, protectFour(new ItemStack(Items.NETHERITE_HELMET)));
+        setItemSlot(EquipmentSlot.CHEST, protectFour(new ItemStack(Items.NETHERITE_CHESTPLATE)));
+        setItemSlot(EquipmentSlot.LEGS, protectFour(new ItemStack(Items.NETHERITE_LEGGINGS)));
+        setItemSlot(EquipmentSlot.FEET, protectFour(new ItemStack(Items.NETHERITE_BOOTS)));
         setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+    }
+
+
+    private ItemStack createSharpnessKnockbackSword() {
+        ItemStack sword = new ItemStack(Items.NETHERITE_SWORD);
+        var enchantments = level().registryAccess().lookupOrThrow(
+                net.minecraft.core.registries.Registries.ENCHANTMENT);
+        sword.enchant(enchantments.getOrThrow(
+                net.minecraft.world.item.enchantment.Enchantments.SHARPNESS), 5);
+        sword.enchant(enchantments.getOrThrow(
+                net.minecraft.world.item.enchantment.Enchantments.KNOCKBACK), 1);
+        return sword;
+    }
+
+    private ItemStack protectFour(ItemStack armor) {
+        var enchantments = level().registryAccess().lookupOrThrow(
+                net.minecraft.core.registries.Registries.ENCHANTMENT);
+        armor.enchant(enchantments.getOrThrow(
+                net.minecraft.world.item.enchantment.Enchantments.PROTECTION), 4);
+        return armor;
     }
 
     public static AttributeSupplier.Builder createAttributes() {
         return PathfinderMob.createMobAttributes()
-                .add(Attributes.MAX_HEALTH, 120.0)
+                .add(Attributes.MAX_HEALTH, 20.0)
                 .add(Attributes.MOVEMENT_SPEED, 0.62)
-                .add(Attributes.ATTACK_DAMAGE, 22.0)
-                .add(Attributes.ARMOR, 28.0)
-                .add(Attributes.ARMOR_TOUGHNESS, 16.0)
-                .add(Attributes.ATTACK_KNOCKBACK, 3.0)
-                .add(Attributes.FOLLOW_RANGE, 96.0)
-                .add(Attributes.KNOCKBACK_RESISTANCE, 1.0);
+                .add(Attributes.ATTACK_DAMAGE, 1.0)
+                .add(Attributes.FOLLOW_RANGE, 96.0);
     }
 
     @Override protected void registerGoals() {
@@ -83,10 +99,10 @@ public final class Ht1CombatBot extends PathfinderMob {
     public void setStyle(String requested) {
         style = requested == null ? "auto" : requested.toLowerCase(java.util.Locale.ROOT);
         ItemStack weapon = switch (style) {
-            case "sword" -> new ItemStack(Items.NETHERITE_SWORD);
+            case "sword" -> createSharpnessKnockbackSword();
             case "axe" -> new ItemStack(Items.NETHERITE_AXE);
             case "mace" -> new ItemStack(Items.MACE);
-            default -> new ItemStack(Items.NETHERITE_SWORD);
+            default -> createSharpnessKnockbackSword();
         };
         setItemSlot(EquipmentSlot.MAINHAND, weapon);
     }
@@ -352,20 +368,14 @@ public final class Ht1CombatBot extends PathfinderMob {
                         : (aerialOpening || armoredTarget) ? new ItemStack(Items.MACE)
                         : new ItemStack(Items.NETHERITE_SWORD);
                 if (!ItemStack.isSameItem(getMainHandItem(), counterWeapon))
-                    setItemSlot(EquipmentSlot.MAINHAND, counterWeapon);
+                    setItemSlot(EquipmentSlot.MAINHAND, counterWeapon.is(Items.NETHERITE_SWORD)
+                            ? createSharpnessKnockbackSword() : counterWeapon);
             }
             boolean axe = getMainHandItem().is(Items.NETHERITE_AXE);
             boolean mace = getMainHandItem().is(Items.MACE);
             boolean hurt = getHealth() < getMaxHealth() * 0.4F;
-            // Swap the attack attribute with the selected PvP weapon. A falling mace
-            // dive gets a short smash window; heavy armor gets a stronger breach window.
-            var attackAttribute = getAttribute(Attributes.ATTACK_DAMAGE);
-            if (attackAttribute != null) {
-                double attackPower = mace && !onGround() && getDeltaMovement().y < -0.18 ? 38.0
-                        : mace && enemy.getArmorValue() >= 15 ? 31.0
-                        : axe && shield ? 25.0 : 22.0;
-                attackAttribute.setBaseValue(attackPower);
-            }
+            // Keep the base attack attribute at the normal vanilla value.
+            // Weapon damage and enchantments come from the equipped item instead.
 
             if (--decisionTicks <= 0) {
                 decisionTicks = 2 + getRandom().nextInt(7);
