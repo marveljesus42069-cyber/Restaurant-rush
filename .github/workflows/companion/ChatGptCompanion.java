@@ -2,6 +2,7 @@ package dev.mythlings.entity;
 
 import dev.mythlings.Mythlings;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -93,7 +94,7 @@ public class ChatGptCompanion extends Zombie {
     @Override
     public void tick() {
         super.tick();
-        if (level().isClientSide || !isAlive()) return;
+        if (level().isClientSide() || !isAlive()) return;
 
         if (++foodTick >= 1200) {
             foodTick = 0;
@@ -142,7 +143,7 @@ public class ChatGptCompanion extends Zombie {
     @Override
     protected void addAdditionalSaveData(net.minecraft.world.level.storage.ValueOutput output) {
         super.addAdditionalSaveData(output);
-        if (ownerUuid != null) output.putUUID("ChatGptOwner", ownerUuid);
+        if (ownerUuid != null) output.store("ChatGptOwner", UUIDUtil.CODEC, ownerUuid);
         output.putBoolean("ChatGptFollowing", following);
         output.putInt("ChatGptFood", foodLevel);
         output.putInt("ChatGptFoodTick", foodTick);
@@ -151,7 +152,7 @@ public class ChatGptCompanion extends Zombie {
     @Override
     protected void readAdditionalSaveData(net.minecraft.world.level.storage.ValueInput input) {
         super.readAdditionalSaveData(input);
-        ownerUuid = input.getUUID("ChatGptOwner").orElse(null);
+        ownerUuid = input.read("ChatGptOwner", UUIDUtil.CODEC).orElse(null);
         following = input.getBooleanOr("ChatGptFollowing", true);
         foodLevel = input.getIntOr("ChatGptFood", 20);
         foodTick = input.getIntOr("ChatGptFoodTick", 0);
