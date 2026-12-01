@@ -32,6 +32,10 @@ public final class Ht1CombatBotRenderer extends MobRenderer<Ht1CombatBot, Mythli
     public void extractRenderState(Ht1CombatBot entity, MythlingRenderState state, float partialTick) {
         super.extractRenderState(entity, state, partialTick);
         ArmedEntityRenderState.extractArmedEntityRenderState(entity, state, itemModelResolver, partialTick);
+        state.headEquipment = entity.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD);
+        state.chestEquipment = entity.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST);
+        state.legsEquipment = entity.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.LEGS);
+        state.feetEquipment = entity.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET);
     }
 
     @Override public Identifier getTextureLocation(MythlingRenderState state) { return TEXTURE; }
