@@ -48,9 +48,6 @@ public class ChatGptCompanion extends PathfinderMob {
     public ChatGptCompanion(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
         setPathfindingMalus(PathType.LAVA, 24.0F);
-        setPathfindingMalus(PathType.DAMAGE_FIRE, 16.0F);
-        setPathfindingMalus(PathType.DANGER_FIRE, 8.0F);
-        setPathfindingMalus(PathType.DAMAGE_OTHER, 8.0F);
         setCanPickUpLoot(true);
         setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
         setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.COOKED_BEEF, 16));
