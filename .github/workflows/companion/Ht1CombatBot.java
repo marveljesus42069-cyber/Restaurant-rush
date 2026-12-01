@@ -672,7 +672,7 @@ public final class Ht1CombatBot extends PathfinderMob {
                     || !level().getBlockState(blockPosition().above(2)).isAir()) return;
             spearComboTarget = living.getUUID();
             spearComboStage = 1;
-            spearComboTicks = 12;
+            spearComboTicks = 22;
             spearComboHitLanded = false;
             setItemSlot(EquipmentSlot.MAINHAND, createLungeSpear());
             lookControl.setLookAt(living, 45.0F, 35.0F);
@@ -685,11 +685,13 @@ public final class Ht1CombatBot extends PathfinderMob {
             }
             direction = direction.normalize();
             Vec3 current = getDeltaMovement();
-            // This is the mob-side equivalent of a horizontal Lunge jab.
-            setDeltaMovement(current.x * 0.15 + direction.x * 1.05,
-                    Math.max(0.0, current.y), current.z * 0.15 + direction.z * 1.05);
+            // Simulate a controlled Lunge burst instead of a huge one-tick
+            // velocity spike. Navigation carries the approach so the spear can
+            // actually connect instead of overshooting the target.
+            setDeltaMovement(current.x * 0.35 + direction.x * 0.42,
+                    Math.max(0.0, current.y), current.z * 0.35 + direction.z * 0.42);
             setSprinting(true);
-            getNavigation().stop();
+            getNavigation().moveTo(living, 1.45);
             return;
         }
 
@@ -707,13 +709,16 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (spearComboStage == 1) {
             Vec3 toEnemy = enemy.position().subtract(position());
             Vec3 horizontal = new Vec3(toEnemy.x, 0.0, toEnemy.z);
-            if (horizontal.lengthSqr() > 0.01 && distanceToSqr(enemy) > 9.0) {
+            if (horizontal.lengthSqr() > 0.01 && distanceToSqr(enemy) > 6.25) {
                 Vec3 dir = horizontal.normalize();
                 Vec3 motion = getDeltaMovement();
-                setDeltaMovement(motion.x * 0.72 + dir.x * 0.30,
-                        motion.y, motion.z * 0.72 + dir.z * 0.30);
+                setDeltaMovement(motion.x * 0.78 + dir.x * 0.16,
+                        motion.y, motion.z * 0.78 + dir.z * 0.16);
+                getNavigation().moveTo(enemy, 1.5);
+            } else {
+                getNavigation().stop();
             }
-            if (!spearComboHitLanded && distanceToSqr(enemy) <= 12.25
+            if (!spearComboHitLanded && distanceToSqr(enemy) <= 6.25
                     && level() instanceof net.minecraft.server.level.ServerLevel server) {
                 spearComboHitLanded = doHurtTarget(server, enemy);
                 if (spearComboHitLanded) {
@@ -724,8 +729,8 @@ public final class Ht1CombatBot extends PathfinderMob {
                     Vec3 dir = new Vec3(toward.x, 0.0, toward.z);
                     if (dir.lengthSqr() > 0.01) dir = dir.normalize();
                     Vec3 motion = getDeltaMovement();
-                    setDeltaMovement(motion.x * 0.25 + dir.x * 0.26,
-                            0.82, motion.z * 0.25 + dir.z * 0.26);
+                    setDeltaMovement(motion.x * 0.35 + dir.x * 0.14,
+                            0.48, motion.z * 0.35 + dir.z * 0.14);
                     setSprinting(true);
                 }
             }
@@ -1251,9 +1256,11 @@ public final class Ht1CombatBot extends PathfinderMob {
             // Weapon damage and enchantments come from the equipped item instead.
 
             if (--decisionTicks <= 0) {
-                decisionTicks = 2 + getRandom().nextInt(7);
-                phaseTicks = 4 + getRandom().nextInt(10);
-                if (getRandom().nextInt(3) == 0) strafe = -strafe;
+                // Hold each movement choice long enough to look intentional.
+                // Rapid phase flips were making RIFT jitter and run side-to-side.
+                decisionTicks = 8 + getRandom().nextInt(7);
+                phaseTicks = 8 + getRandom().nextInt(8);
+                if (getRandom().nextInt(5) == 0) strafe = -strafe;
                 // RIFT does not panic-disengage when hurt: he keeps pressure on
                 // the opponent and changes angles instead of backing away.
                 if (axe && shield) phase = getRandom().nextInt(3) == 0 ? 2 : 0;
@@ -1264,7 +1271,7 @@ public final class Ht1CombatBot extends PathfinderMob {
                 if (noProgressWindows >= 2) {
                     strafe = -strafe;
                     phase = getRandom().nextBoolean() ? 1 : 2;
-                    phaseTicks = 7 + getRandom().nextInt(5);
+                    phaseTicks = 10 + getRandom().nextInt(6);
                     noProgressWindows = 0;
                 }
                 if (distance > 4.0 && distance < 225.0 && getRandom().nextInt(4) != 0) {
@@ -1288,9 +1295,9 @@ public final class Ht1CombatBot extends PathfinderMob {
                     default -> 0.7F;
                 };
                 float side = switch (phase) {
-                    case 0 -> strafe * (axe && shield ? 0.1F : 0.45F);
-                    case 1, 3 -> strafe * (mace ? 0.65F : 1.0F);
-                    case 2 -> -strafe * 1.1F;
+                    case 0 -> strafe * (axe && shield ? 0.08F : 0.22F);
+                    case 1, 3 -> strafe * (mace ? 0.32F : 0.42F);
+                    case 2 -> -strafe * 0.48F;
                     default -> strafe * 0.5F;
                 };
                 float safeForward = forward;
@@ -1301,6 +1308,9 @@ public final class Ht1CombatBot extends PathfinderMob {
                         Math.cos(yaw + Math.PI / 2.0)).scale(side);
                 if (forward > 0.1F && !hasGroundSupport(forwardVector)) safeForward = 0.0F;
                 if (Math.abs(side) > 0.1F && !hasGroundSupport(sideVector)) safeSide = 0.0F;
+                // Use one movement controller at a time: navigation at range,
+                // controlled strafing in the actual melee pocket.
+                if (distance < 36.0) getNavigation().stop();
                 getMoveControl().strafe(safeForward, safeSide);
             }
 
@@ -1326,18 +1336,22 @@ public final class Ht1CombatBot extends PathfinderMob {
                     toward = toward.normalize();
                     Vec3 current = getDeltaMovement();
                     setDeltaMovement(current.x * 0.35 + toward.x * 0.28,
-                            0.68, current.z * 0.35 + toward.z * 0.28);
+                            0.42, current.z * 0.35 + toward.z * 0.28);
                     setSprinting(true);
                     maceSlamCooldown = 50;
                     jumpResetCooldown = Math.max(jumpResetCooldown, 8);
                 }
             }
+            boolean usefulJumpWindow = !enemy.onGround()
+                    || enemy.getY() > getY() + 0.65
+                    || (enemyComboPressureTicks > 0 && distance > 9.0 && distance < 30.0)
+                    || (distance > 16.0 && distance < 30.0 && getRandom().nextInt(12) == 0);
             if (jumpResetCooldown == 0 && onGround() && !enemyMaceDropThreat
-                    && distance < (mace ? 100.0 : 36.0)
-                    && (enemy.getY() > getY() + 0.35
-                    || getRandom().nextInt(mace ? 3 : 6) == 0)) {
+                    && distance < 49.0 && usefulJumpWindow) {
                 jumpControl.jump();
-                jumpResetCooldown = 5 + getRandom().nextInt(5);
+                // Longer recovery prevents repeated bunny-hops and two-block
+                // vertical spikes while retaining occasional real jump resets.
+                jumpResetCooldown = 14 + getRandom().nextInt(9);
             }
             // Short randomized hit strings: sprint-in, lateral hit angle, then a
             // quick re-engage. Vanilla attack cooldown still governs actual hit rate.
