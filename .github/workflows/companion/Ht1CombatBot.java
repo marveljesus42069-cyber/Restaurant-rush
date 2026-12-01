@@ -136,6 +136,17 @@ public final class Ht1CombatBot extends PathfinderMob {
         return false;
     }
 
+    private ItemStack createBreachMace() {
+        ItemStack mace = new ItemStack(Items.MACE);
+        var enchantments = level().registryAccess().lookupOrThrow(
+                net.minecraft.core.registries.Registries.ENCHANTMENT);
+        mace.enchant(enchantments.getOrThrow(
+                net.minecraft.world.item.enchantment.Enchantments.BREACH), 4);
+        mace.enchant(enchantments.getOrThrow(
+                net.minecraft.world.item.enchantment.Enchantments.WIND_BURST), 3);
+        return mace;
+    }
+
     private ItemStack protectFour(ItemStack armor) {
         var enchantments = level().registryAccess().lookupOrThrow(
                 net.minecraft.core.registries.Registries.ENCHANTMENT);
@@ -169,7 +180,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         ItemStack weapon = switch (style) {
             case "sword" -> createSharpnessKnockbackSword();
             case "axe" -> new ItemStack(Items.NETHERITE_AXE);
-            case "mace" -> new ItemStack(Items.MACE);
+            case "mace" -> createBreachMace();
             default -> createSharpnessKnockbackSword();
         };
         setItemSlot(EquipmentSlot.MAINHAND, weapon);
@@ -803,7 +814,7 @@ public final class Ht1CombatBot extends PathfinderMob {
                 }
                 ItemStack counterWeapon = shieldHabit ? new ItemStack(Items.NETHERITE_AXE)
                         : (aerialOpening || jumpHabit || armoredTarget) && !finishingWindow
-                        ? new ItemStack(Items.MACE) : new ItemStack(Items.NETHERITE_SWORD);
+                        ? createBreachMace() : new ItemStack(Items.NETHERITE_SWORD);
                 // Against a repeatedly observed mace user, favor lateral movement and
                 // avoid jumping into their falling-attack window.
                 if (maceThreat && distance < 25.0 && enemy.getDeltaMovement().y < -0.05) {
