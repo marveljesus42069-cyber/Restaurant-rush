@@ -541,7 +541,8 @@ public final class Ht1CombatBot extends PathfinderMob {
             level().removeBlock(firePos, false);
             return;
         }
-        var arrow = net.minecraft.world.entity.EntityType.ARROW.create(level());
+        var arrow = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.get(
+                net.minecraft.resources.ResourceLocation.parse("minecraft:arrow")).create(level());
         if (arrow == null) {
             level().removeBlock(firePos, false);
             return;
