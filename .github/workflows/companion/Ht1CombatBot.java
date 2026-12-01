@@ -193,10 +193,19 @@ public final class Ht1CombatBot extends PathfinderMob {
             emergencyTotemSpent = true;
             return;
         }
+        var threat = getTarget();
+        boolean closeMaceThreat = threat != null && threat.isAlive()
+                && threat.getMainHandItem().is(Items.MACE) && distanceToSqr(threat) <= 56.25;
+        boolean closeExplosiveThreat = threat != null && threat.isAlive()
+                && distanceToSqr(threat) <= 64.0
+                && level().getEntitiesOfClass(EndCrystal.class, getBoundingBox().inflate(8.0),
+                        crystal -> crystal.isAlive()).size() > 0;
+        boolean healthTrigger = getHealth() <= getMaxHealth() * 0.60F;
+        boolean weaponThreatTrigger = closeMaceThreat && getHealth() <= getMaxHealth() * 0.75F;
         if (emergencyTotemPrepared || emergencyTotemSpent || healing
-                || getHealth() > getMaxHealth() * 0.50F
-                || getTarget() == null || !getTarget().isAlive()
-                || distanceToSqr(getTarget()) > 100.0
+                || !(healthTrigger || weaponThreatTrigger || closeExplosiveThreat)
+                || threat == null || !threat.isAlive()
+                || distanceToSqr(threat) > 144.0
                 || !getOffhandItem().is(Items.SHIELD)) return;
         if (isUsingItem() && getUsedItemHand() == InteractionHand.OFF_HAND) stopUsingItem();
         setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
