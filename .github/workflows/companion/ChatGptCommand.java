@@ -44,7 +44,7 @@ public final class ChatGptCommand {
             player.sendSystemMessage(Component.literal("ChatGPT is already in your world. Use /chatgpt come."));
             return 1;
         }
-        var companion = Mythlings.CHATGPT_COMPANION.create((net.minecraft.server.level.ServerLevel) player.level(), EntitySpawnReason.COMMAND);
+        var companion = CompanionMod.CHATGPT_COMPANION.create((net.minecraft.server.level.ServerLevel) player.level(), EntitySpawnReason.COMMAND);
         if (companion == null) return 0;
         BlockPos at = player.blockPosition().relative(player.getDirection().getOpposite(), 2);
         companion.snapTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, player.getYRot(), 0);
