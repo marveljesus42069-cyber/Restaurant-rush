@@ -36,7 +36,7 @@ public final class CompanionRespawns {
             ServerPlayer owner = server.getPlayerList().getPlayer(p.owner);
             if (owner == null) { p.ticks--; if (p.ticks <= 0) it.remove(); continue; }
             if (--p.ticks > 0) continue;
-            ServerLevel level = owner.serverLevel();
+            ServerLevel level = (ServerLevel) owner.level();
             var type = Mythlings.CHATGPT_COMPANION;
             if (type != null) {
                 var companion = type.create(level, EntitySpawnReason.COMMAND);
