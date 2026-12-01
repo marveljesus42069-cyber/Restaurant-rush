@@ -488,9 +488,18 @@ public final class Ht1CombatBot extends PathfinderMob {
                 boolean hasTotem = enemy.getMainHandItem().is(Items.TOTEM_OF_UNDYING)
                         || enemy.getOffhandItem().is(Items.TOTEM_OF_UNDYING);
                 if (hasTotem) opponentProfile.totemHeldTicks = Math.min(200, opponentProfile.totemHeldTicks + 1);
-                if (enemy.isAlive() && opponentProfile.lastHealth > 1.0F && enemy.getHealth() <= 1.0F)
+                // A totem restores the victim from its lethal-health state.
+                // Detect the recovery edge rather than counting the approach to 1 HP.
+                float observedHealth = enemy.getHealth();
+                if (enemy.isAlive() && opponentProfile.lastHealth <= 1.0F
+                        && observedHealth > 1.0F && opponentProfile.totemHeldTicks > 0) {
                     opponentProfile.totemPops = Math.min(20, opponentProfile.totemPops + 1);
-                opponentProfile.lastHealth = enemy.getHealth();
+                    // A popped totem is a strong signal to avoid wasting a
+                    // committed burst; force a brief spacing/reset decision.
+                    noProgressWindows = Math.max(noProgressWindows, 1);
+                    phaseTicks = Math.max(phaseTicks, 8);
+                }
+                opponentProfile.lastHealth = observedHealth;
             }
             // Learn lateral movement and sprint-reset habits from actual movement.
             if (opponentProfile != null) {
