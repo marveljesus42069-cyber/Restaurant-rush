@@ -419,6 +419,12 @@ public final class Ht1CombatBot extends PathfinderMob {
         private int phaseTicks;
         private int sprintReset;
         private float strafe = 1.0F;
+        // Measure close-range exchange progress over short windows. This is
+        // deliberately conservative: health loss is observable, but a blocked
+        // or out-of-range swing is not directly exposed as a reliable hit event.
+        private int exchangeTicks;
+        private int noProgressWindows;
+        private float exchangeHealthSnapshot = 20.0F;
 
         AdaptiveFightGoal() { super(Ht1CombatBot.this, 1.5, true); }
 
@@ -428,6 +434,26 @@ public final class Ht1CombatBot extends PathfinderMob {
             if (enemy == null || !enemy.isAlive()) { setSprinting(false); return; }
             double distance = distanceToSqr(enemy);
             lookControl.setLookAt(enemy, 35.0F, 35.0F);
+
+            // Learn from actual exchange outcomes. If HT1 stays close and has
+            // line of sight but the opponent's health does not fall across two
+            // 20-tick windows, abandon the current angle and try a different
+            // lateral/approach phase. A health decrease clears the failure count.
+            if (distance < 25.0 && hasLineOfSight(enemy)) {
+                if (++exchangeTicks >= 20) {
+                    if (enemy.getHealth() < exchangeHealthSnapshot - 0.25F) {
+                        noProgressWindows = 0;
+                    } else {
+                        noProgressWindows = Math.min(4, noProgressWindows + 1);
+                    }
+                    exchangeHealthSnapshot = enemy.getHealth();
+                    exchangeTicks = 0;
+                }
+            } else {
+                exchangeTicks = 0;
+                exchangeHealthSnapshot = enemy.getHealth();
+                if (distance >= 36.0) noProgressWindows = Math.max(0, noProgressWindows - 1);
+            }
 
             // Learn the current opponent's repeated habits instead of reacting only
             // to a single frame. The model resets when HT1 changes targets.
@@ -439,6 +465,9 @@ public final class Ht1CombatBot extends PathfinderMob {
                 aerialMemoryTicks = 0;
                 targetJumpCount = 0;
                 previousTargetAirborne = false;
+                exchangeTicks = 0;
+                noProgressWindows = 0;
+                exchangeHealthSnapshot = enemy.getHealth();
             }
             // Read equipment changes and survival resources as part of the opponent model.
             if (opponentProfile != null) {
@@ -592,6 +621,14 @@ public final class Ht1CombatBot extends PathfinderMob {
                 else if (axe && shield) phase = getRandom().nextInt(3) == 0 ? 2 : 0;
                 else if (mace) phase = getRandom().nextInt(4) == 0 ? 3 : getRandom().nextInt(3);
                 else phase = getRandom().nextInt(5);
+                // Repeated no-progress exchanges trigger a deliberate tactical
+                // switch: change the strafe side and use a wider/angled entry.
+                if (noProgressWindows >= 2) {
+                    strafe = -strafe;
+                    phase = getRandom().nextBoolean() ? 1 : 2;
+                    phaseTicks = 7 + getRandom().nextInt(5);
+                    noProgressWindows = 0;
+                }
                 if (distance > 4.0 && distance < 225.0 && getRandom().nextInt(4) != 0) {
                     setSprinting(true);
                     sprintReset = 0;
