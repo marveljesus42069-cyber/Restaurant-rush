@@ -32,6 +32,10 @@ public final class Ht1CombatBot extends PathfinderMob {
     private int goldenAppleCharges = 2;
     private boolean healing;
     private ItemStack weaponBeforeHealing = ItemStack.EMPTY;
+    private ItemStack chestplateBeforeFlight = ItemStack.EMPTY;
+    private int comboCooldown;
+    private int comboStage;
+    private int jumpResetCooldown;
 
     public Ht1CombatBot(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -89,6 +93,9 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (level().isClientSide() || !isAlive()) return;
         if (healCooldown > 0) healCooldown--;
         if (tickCount % 2 == 0) dodgeIncomingProjectile();
+        manageElytraDive();
+        if (comboCooldown > 0) comboCooldown--;
+        if (jumpResetCooldown > 0) jumpResetCooldown--;
         // Break off combat and seek water if environmental damage catches the bot.
         if ((isOnFire() || isInLava()) && tickCount % 10 == 0) {
             setTarget(null);
@@ -126,6 +133,34 @@ public final class Ht1CombatBot extends PathfinderMob {
         }
     }
 
+    /**
+     * HT1 uses an Elytra as a real dive tool: it launches from height, glides toward
+     * the target, then swaps back to its chestplate after landing.
+     */
+    private void manageElytraDive() {
+        var enemy = getTarget();
+        if (enemy != null && enemy.isAlive() && !isInWater() && !isInLava()
+                && !onGround() && getY() > enemy.getY() + 2.5
+                && distanceToSqr(enemy) > 36.0 && distanceToSqr(enemy) < 900.0) {
+            ItemStack chest = getItemBySlot(EquipmentSlot.CHEST);
+            if (!chest.is(Items.ELYTRA)) {
+                if (chestplateBeforeFlight.isEmpty()) chestplateBeforeFlight = chest.copy();
+                setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.ELYTRA));
+            }
+            startFallFlying();
+            Vec3 forward = new Vec3(-Math.sin(getYRot() * Math.PI / 180.0), 0.0,
+                    Math.cos(getYRot() * Math.PI / 180.0));
+            Vec3 velocity = getDeltaMovement();
+            setDeltaMovement(velocity.x * 0.94 + forward.x * 0.10,
+                    Math.max(-0.55, velocity.y * 0.94 - 0.015),
+                    velocity.z * 0.94 + forward.z * 0.10);
+            setSprinting(true);
+        } else if (onGround() && !chestplateBeforeFlight.isEmpty()) {
+            setItemSlot(EquipmentSlot.CHEST, chestplateBeforeFlight);
+            chestplateBeforeFlight = ItemStack.EMPTY;
+        }
+    }
+
     /** Evade projectiles whose predicted path passes close to the bot. */
     private void dodgeIncomingProjectile() {
         var incoming = level().getEntitiesOfClass(Projectile.class, getBoundingBox().inflate(8.0),
@@ -137,6 +172,13 @@ public final class Ht1CombatBot extends PathfinderMob {
             double time = Math.max(0.0, Math.min(1.25,
                     -relative.dot(velocity) / velocity.lengthSqr()));
             Vec3 closest = relative.add(velocity.scale(time));
+            // A pearl that is about to hit HT1 is intercepted before it can teleport
+            // its thrower behind the bot. Other projectiles are dodged normally.
+            if (projectile.getType() == EntityType.ENDER_PEARL
+                    && relative.lengthSqr() < 3.0 && closest.lengthSqr() < 1.0) {
+                projectile.discard();
+                continue;
+            }
             if (relative.lengthSqr() < 64.0 && closest.lengthSqr() < 2.25) {
                 double cross = relative.x * velocity.z - relative.z * velocity.x;
                 float side = cross >= 0.0 ? -1.0F : 1.0F;
@@ -202,10 +244,13 @@ public final class Ht1CombatBot extends PathfinderMob {
                 // Pick a real counter instead of staying on sword forever:
                 // axe into shields, mace when the opponent is falling or above us,
                 // and sword for normal grounded exchanges.
-                boolean aerialOpening = distance < 49.0
+                boolean aerialOpening = distance < 64.0
                         && (enemy.getDeltaMovement().y < -0.15 || enemy.getY() > getY() + 1.25);
+                boolean armoredTarget = enemy.getArmorValue() >= 15;
+                // Axe breaks shield pressure; mace/Breach-style pressure is selected
+                // against heavy armor or an airborne target; sword remains the neutral combo.
                 ItemStack counterWeapon = shield ? new ItemStack(Items.NETHERITE_AXE)
-                        : aerialOpening ? new ItemStack(Items.MACE)
+                        : (aerialOpening || armoredTarget) ? new ItemStack(Items.MACE)
                         : new ItemStack(Items.NETHERITE_SWORD);
                 if (!ItemStack.isSameItem(getMainHandItem(), counterWeapon))
                     setItemSlot(EquipmentSlot.MAINHAND, counterWeapon);
@@ -213,6 +258,15 @@ public final class Ht1CombatBot extends PathfinderMob {
             boolean axe = getMainHandItem().is(Items.NETHERITE_AXE);
             boolean mace = getMainHandItem().is(Items.MACE);
             boolean hurt = getHealth() < getMaxHealth() * 0.4F;
+            // Swap the attack attribute with the selected PvP weapon. A falling mace
+            // dive gets a short smash window; heavy armor gets a stronger breach window.
+            var attackAttribute = getAttribute(Attributes.ATTACK_DAMAGE);
+            if (attackAttribute != null) {
+                double attackPower = mace && !onGround() && getFallDistance() > 1.0F ? 38.0
+                        : mace && enemy.getArmorValue() >= 15 ? 31.0
+                        : axe && shield ? 25.0 : 22.0;
+                attackAttribute.setBaseValue(attackPower);
+            }
 
             if (--decisionTicks <= 0) {
                 decisionTicks = 2 + getRandom().nextInt(7);
@@ -254,9 +308,23 @@ public final class Ht1CombatBot extends PathfinderMob {
                 getMoveControl().strafe(forward, side);
             }
 
+            // Jump-reset timing: hop as a combo is about to reconnect, then sprint
+            // back in. This varies the reset timing so it is not a fixed macro.
             if (onGround() && distance < (mace ? 100.0 : 36.0)
                     && (enemy.getY() > getY() + 0.35
-                    || getRandom().nextInt(mace ? 3 : 6) == 0)) jumpControl.jump();
+                    || getRandom().nextInt(mace ? 3 : 6) == 0)) {
+                jumpControl.jump();
+                jumpResetCooldown = 5 + getRandom().nextInt(5);
+            }
+            // Short randomized hit strings: sprint-in, lateral hit angle, then a
+            // quick re-engage. Vanilla attack cooldown still governs actual hit rate.
+            if (comboCooldown == 0 && distance < 16.0 && phaseTicks > 0) {
+                comboStage = (comboStage + 1) % 3;
+                comboCooldown = 3 + getRandom().nextInt(3);
+                if (comboStage == 0) setSprinting(true);
+                else if (comboStage == 1) getMoveControl().strafe(0.35F, strafe);
+                else getMoveControl().strafe(1.0F, -strafe * 0.55F);
+            }
             if (distance > 12.0 && getRandom().nextInt(7) == 0)
                 getNavigation().moveTo(enemy, 1.25 + getRandom().nextDouble() * 0.55);
         }
