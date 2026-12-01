@@ -30,8 +30,11 @@ public final class Ht1Command {
                         .then(Commands.literal("status").executes(Ht1Command::status))
                         .then(Commands.literal("dismiss").executes(Ht1Command::dismiss))
                         .then(Commands.literal("style").then(Commands.argument("style", StringArgumentType.word())
-                                .suggests((ctx, builder) -> { builder.suggest("auto"); builder.suggest("sword"); builder.suggest("axe"); builder.suggest("mace"); return builder.buildFuture(); })
-                                .executes(Ht1Command::style)))));
+                                .suggests((ctx, builder) -> suggestModes(builder))
+                                .executes(Ht1Command::style)))
+                        .then(Commands.literal("mode").then(Commands.argument("mode", StringArgumentType.word())
+                                .suggests((ctx, builder) -> suggestModes(builder))
+                                .executes(Ht1Command::mode)))));
     }
     private static List<Ht1CombatBot> owned(ServerPlayer player) {
         List<Ht1CombatBot> result = new ArrayList<>();
@@ -50,23 +53,43 @@ public final class Ht1Command {
         bot.snapTo(at.getX()+0.5, at.getY(), at.getZ()+0.5, p.getYRot(), 0);
         bot.setOwnerUuid(p.getUUID());
         level.addFreshEntity(bot);
-        p.sendSystemMessage(Component.literal("HT1 Fighter summoned. It is separate from ChatGPT. Use /ht1 style sword, axe, mace or auto."));
+        p.sendSystemMessage(Component.literal("HT1 Fighter summoned. It is separate from ChatGPT. Use /ht1 mode auto, sword, axe, mace, crystal, anchor or spear."));
         return Command.SINGLE_SUCCESS;
     }
+    private static com.mojang.brigadier.suggestion.SuggestionsBuilder suggestModes(
+            com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        for (String mode : List.of("auto", "sword", "axe", "mace", "crystal", "anchor", "spear"))
+            builder.suggest(mode);
+        return builder;
+    }
+    private static int mode(CommandContext<CommandSourceStack> c) {
+        return applyMode(c, StringArgumentType.getString(c, "mode"));
+    }
     private static int style(CommandContext<CommandSourceStack> c) {
+        return applyMode(c, StringArgumentType.getString(c, "style"));
+    }
+    private static int applyMode(CommandContext<CommandSourceStack> c, String requested) {
         if (!(c.getSource().getEntity() instanceof ServerPlayer p)) return 0;
-        String s = StringArgumentType.getString(c, "style").toLowerCase(java.util.Locale.ROOT);
-        if (!List.of("auto","sword","axe","mace").contains(s)) { p.sendSystemMessage(Component.literal("Styles: auto, sword, axe, mace.")); return 0; }
+        String s = requested.toLowerCase(java.util.Locale.ROOT);
+        if (!List.of("auto", "sword", "axe", "mace", "crystal", "anchor", "spear").contains(s)) {
+            p.sendSystemMessage(Component.literal("Modes: auto, sword, axe, mace, crystal, anchor, spear."));
+            return 0;
+        }
         List<Ht1CombatBot> bots = owned(p);
+        if (bots.isEmpty()) {
+            p.sendSystemMessage(Component.literal("No HT1 fighter found. Summon one with /ht1 summon."));
+            return 0;
+        }
         bots.forEach(b -> b.setStyle(s));
-        p.sendSystemMessage(Component.literal(bots.isEmpty() ? "Summon it with /ht1 summon first." : "HT1 style set to " + s + "."));
-        return bots.isEmpty() ? 0 : Command.SINGLE_SUCCESS;
+        p.sendSystemMessage(Component.literal("RIFT mode set to " + s
+                + ". He will use only that combat mode. Use /ht1 mode auto for unrestricted adaptive PvP."));
+        return Command.SINGLE_SUCCESS;
     }
     private static int status(CommandContext<CommandSourceStack> c) {
         if (!(c.getSource().getEntity() instanceof ServerPlayer p)) return 0;
         List<Ht1CombatBot> bots = owned(p);
         p.sendSystemMessage(Component.literal(bots.isEmpty() ? "No HT1 fighter summoned." :
-                "HT1 Fighter alive. Style: " + bots.get(0).getStyle() + ". Health: " + Math.ceil(bots.get(0).getHealth()) + "/40."));
+                "HT1 Fighter alive. Mode: " + bots.get(0).getStyle() + ". Health: " + Math.ceil(bots.get(0).getHealth()) + "/20."));
         return Command.SINGLE_SUCCESS;
     }
     private static int dismiss(CommandContext<CommandSourceStack> c) {
