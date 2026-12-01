@@ -14,6 +14,7 @@ import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -85,6 +86,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         super.tick();
         if (level().isClientSide() || !isAlive()) return;
         if (healCooldown > 0) healCooldown--;
+        if (tickCount % 2 == 0) dodgeIncomingProjectile();
         // Finish the golden-apple animation, then restore the weapon that was equipped.
         if (healing && !isUsingItem()) {
             setItemSlot(EquipmentSlot.MAINHAND, weaponBeforeHealing);
@@ -111,6 +113,28 @@ public final class Ht1CombatBot extends PathfinderMob {
                         mob -> mob.isAlive() && mob.getTarget() == owner)
                         .stream().min(java.util.Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
                 if (threat != null) setTarget(threat);
+            }
+        }
+    }
+
+    /** Evade projectiles whose predicted path passes close to the bot. */
+    private void dodgeIncomingProjectile() {
+        var incoming = level().getEntitiesOfClass(Projectile.class, getBoundingBox().inflate(8.0),
+                projectile -> projectile.isAlive() && projectile.getOwner() != this
+                        && projectile.getDeltaMovement().lengthSqr() > 0.04);
+        for (Projectile projectile : incoming) {
+            Vec3 relative = projectile.position().subtract(position());
+            Vec3 velocity = projectile.getDeltaMovement();
+            double time = Math.max(0.0, Math.min(1.25,
+                    -relative.dot(velocity) / velocity.lengthSqr()));
+            Vec3 closest = relative.add(velocity.scale(time));
+            if (relative.lengthSqr() < 64.0 && closest.lengthSqr() < 2.25) {
+                double cross = relative.x * velocity.z - relative.z * velocity.x;
+                float side = cross >= 0.0 ? -1.0F : 1.0F;
+                getMoveControl().strafe(-0.2F, side * 1.15F);
+                if (onGround()) jumpControl.jump();
+                setSprinting(true);
+                return;
             }
         }
     }
