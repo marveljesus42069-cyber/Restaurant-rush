@@ -35,15 +35,19 @@ public final class Ht1CombatBot extends PathfinderMob {
         setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
         setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.NETHERITE_LEGGINGS));
         setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.NETHERITE_BOOTS));
+        setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
     }
 
     public static AttributeSupplier.Builder createAttributes() {
         return PathfinderMob.createMobAttributes()
-                .add(Attributes.MAX_HEALTH, 40.0)
-                .add(Attributes.MOVEMENT_SPEED, 0.38)
-                .add(Attributes.ATTACK_DAMAGE, 9.0)
-                .add(Attributes.FOLLOW_RANGE, 48.0)
-                .add(Attributes.KNOCKBACK_RESISTANCE, 0.2);
+                .add(Attributes.MAX_HEALTH, 64.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.48)
+                .add(Attributes.ATTACK_DAMAGE, 14.0)
+                .add(Attributes.ARMOR, 20.0)
+                .add(Attributes.ARMOR_TOUGHNESS, 8.0)
+                .add(Attributes.ATTACK_KNOCKBACK, 1.5)
+                .add(Attributes.FOLLOW_RANGE, 64.0)
+                .add(Attributes.KNOCKBACK_RESISTANCE, 0.8);
     }
 
     @Override protected void registerGoals() {
@@ -105,11 +109,15 @@ public final class Ht1CombatBot extends PathfinderMob {
             boolean axe = getMainHandItem().is(Items.NETHERITE_AXE);
             boolean mace = getMainHandItem().is(Items.MACE);
             boolean shield = enemy.isBlocking();
+            if ("auto".equals(style)) {
+                ItemStack counterWeapon = shield ? new ItemStack(Items.NETHERITE_AXE) : new ItemStack(Items.NETHERITE_SWORD);
+                if (!ItemStack.isSameItem(getMainHandItem(), counterWeapon)) setItemSlot(EquipmentSlot.MAINHAND, counterWeapon);
+            }
             boolean hurt = getHealth() < getMaxHealth() * 0.4F;
 
             if (--decisionTicks <= 0) {
-                decisionTicks = 4 + getRandom().nextInt(15);
-                phaseTicks = 3 + getRandom().nextInt(18);
+                decisionTicks = 2 + getRandom().nextInt(7);
+                phaseTicks = 4 + getRandom().nextInt(10);
                 if (getRandom().nextInt(3) == 0) strafe = -strafe;
                 // Weighted, randomized phases rather than a repeating combo script.
                 if (hurt && getRandom().nextInt(3) == 0) phase = 4; // disengage briefly
@@ -147,9 +155,9 @@ public final class Ht1CombatBot extends PathfinderMob {
                 getMoveControl().strafe(forward, side);
             }
 
-            if (onGround() && distance < (mace ? 100.0 : 30.0)
-                    && (enemy.getY() > getY() + 0.6
-                    || getRandom().nextInt(mace ? 4 : 12) == 0)) jumpControl.jump();
+            if (onGround() && distance < (mace ? 100.0 : 36.0)
+                    && (enemy.getY() > getY() + 0.35
+                    || getRandom().nextInt(mace ? 3 : 6) == 0)) jumpControl.jump();
             if (distance > 12.0 && getRandom().nextInt(7) == 0)
                 getNavigation().moveTo(enemy, 1.25 + getRandom().nextDouble() * 0.55);
         }
