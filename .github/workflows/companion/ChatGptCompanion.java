@@ -33,7 +33,7 @@ import java.util.UUID;
 
 public class ChatGptCompanion extends PathfinderMob {
     private UUID ownerUuid;
-    private boolean following = true;
+    private boolean following = false;
     private boolean exploring;
     private boolean guarding;
     private boolean independent = true;
@@ -357,7 +357,7 @@ public class ChatGptCompanion extends PathfinderMob {
     protected void readAdditionalSaveData(net.minecraft.world.level.storage.ValueInput input) {
         super.readAdditionalSaveData(input);
         ownerUuid = input.read("ChatGptOwner", UUIDUtil.CODEC).orElse(null);
-        following = input.getBooleanOr("ChatGptFollowing", true);
+        following = input.getBooleanOr("ChatGptFollowing", false);
         exploring = input.getBooleanOr("ChatGptExploring", false);
         guarding = input.getBooleanOr("ChatGptGuarding", false);
         independent = input.getBooleanOr("ChatGptIndependent", true);
