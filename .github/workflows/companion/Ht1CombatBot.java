@@ -489,6 +489,7 @@ public final class Ht1CombatBot extends PathfinderMob {
                 boolean hasTotem = enemy.getMainHandItem().is(Items.TOTEM_OF_UNDYING)
                         || enemy.getOffhandItem().is(Items.TOTEM_OF_UNDYING);
                 if (hasTotem) opponentProfile.totemHeldTicks = Math.min(200, opponentProfile.totemHeldTicks + 1);
+                else opponentProfile.totemHeldTicks = Math.max(0, opponentProfile.totemHeldTicks - 1);
                 // A totem restores the victim from its lethal-health state.
                 // Detect the recovery edge rather than counting the approach to 1 HP.
                 float observedHealth = enemy.getHealth();
@@ -525,10 +526,11 @@ public final class Ht1CombatBot extends PathfinderMob {
                 if (!weapon.equals(opponentProfile.lastWeapon)) {
                     if (!opponentProfile.lastWeapon.isEmpty())
                         opponentProfile.weaponSwitches = Math.min(100, opponentProfile.weaponSwitches + 1);
+                    // Count a mace being equipped, not every tick it remains held.
+                    if (enemy.getMainHandItem().is(Items.MACE))
+                        opponentProfile.maceSightings = Math.min(100, opponentProfile.maceSightings + 1);
                     opponentProfile.lastWeapon = weapon;
                 }
-                if (enemy.getMainHandItem().is(Items.MACE))
-                    opponentProfile.maceSightings = Math.min(100, opponentProfile.maceSightings + 1);
             }
             if (enemy.isBlocking()) shieldMemoryTicks = Math.min(60, shieldMemoryTicks + 3);
             else shieldMemoryTicks = Math.max(0, shieldMemoryTicks - 1);
