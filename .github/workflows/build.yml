@@ -109,8 +109,8 @@ jobs:
           rect(4,52,7,63,dark); rect(4,54,5,56,grey); rect(6,59,7,61,red)
           def png_chunk(kind, data):
               return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
-          raw=b"".join(b"\\x00"+bytes(pixels[y*w*4:(y+1)*w*4]) for y in range(h))
-          png=b"\\x89PNG\\r\\n\\x1a\\n"+png_chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,6,0,0,0))+png_chunk(b"IDAT",zlib.compress(raw,9))+png_chunk(b"IEND",b"")
+          raw=b"".join(b"\x00"+bytes(pixels[y*w*4:(y+1)*w*4]) for y in range(h))
+          png=b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,6,0,0,0))+png_chunk(b"IDAT",zlib.compress(raw,9))+png_chunk(b"IEND",b"")
           (addon_resources / "ht1.png").write_bytes(png)
           import json
           metadata = {
