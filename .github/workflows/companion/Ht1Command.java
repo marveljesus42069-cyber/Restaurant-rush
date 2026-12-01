@@ -20,6 +20,8 @@ import net.minecraft.world.level.entity.EntityTypeTest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import com.mojang.brigadier.suggestion.Suggestions;
 
 public final class Ht1Command {
     private Ht1Command() {}
@@ -67,11 +69,11 @@ public final class Ht1Command {
         p.sendSystemMessage(Component.literal("HT1 Fighter summoned. It is separate from ChatGPT. Use /ht1 mode auto, sword, axe, mace, crystal, anchor or spear."));
         return Command.SINGLE_SUCCESS;
     }
-    private static com.mojang.brigadier.suggestion.SuggestionsBuilder suggestModes(
+    private static CompletableFuture<Suggestions> suggestModes(
             com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
         for (String mode : List.of("auto", "sword", "axe", "mace", "crystal", "anchor", "spear"))
             builder.suggest(mode);
-        return builder;
+        return builder.buildFuture();
     }
     private static int mode(CommandContext<CommandSourceStack> c) {
         return applyMode(c, StringArgumentType.getString(c, "mode"));
