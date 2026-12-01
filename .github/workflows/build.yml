@@ -64,18 +64,18 @@ jobs:
               raise SystemExit("MythlingRenderState.java was not found; cannot safely add held-item rendering.")
           for state_file in state_files:
               state_source = state_file.read_text()
-              state_source = re.sub(r"extends\s+LivingEntityRenderState", "extends ArmedEntityRenderState", state_source)
+              state_source = re.sub(r"extends\\s+LivingEntityRenderState", "extends HumanoidRenderState", state_source)
               state_source = state_source.replace(
                   "import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;",
-                  "import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;"
+                  "import net.minecraft.client.renderer.entity.state.HumanoidRenderState;"
               )
-              if "import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;" not in state_source:
+              if "import net.minecraft.client.renderer.entity.state.HumanoidRenderState;" not in state_source:
                   state_source = state_source.replace(
                       "package dev.mythlings.client;",
-                      "package dev.mythlings.client;\n\nimport net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;"
+                      "package dev.mythlings.client;\\n\\nimport net.minecraft.client.renderer.entity.state.HumanoidRenderState;"
                   )
-              if "extends ArmedEntityRenderState" not in state_source:
-                  raise SystemExit("MythlingRenderState did not extend LivingEntityRenderState; held-item state patch needs review.")
+              if "extends HumanoidRenderState" not in state_source:
+                  raise SystemExit("MythlingRenderState did not extend LivingEntityRenderState; humanoid armor rendering patch needs review.")
               state_file.write_text(state_source)
           addon_dir = Path("src/main/java/dev/mythlings/companion")
           addon_dir.mkdir(parents=True, exist_ok=True)
