@@ -49,6 +49,17 @@ jobs:
           for name in ("ChatGptCompanion.java", "CompanionRespawns.java"):
               shutil.copyfile(Path("../../.github/workflows/companion") / name,
                               Path("src/main/java/dev/mythlings/entity") / name)
+          for name in ("ChatGptCompanionModel.java", "ChatGptCompanionRenderer.java", "MythlingModelLayers.java"):
+              shutil.copyfile(Path("../../.github/workflows/companion") / name,
+                              Path("src/main/java/dev/mythlings/client") / name)
+          # Decode the small PNG skin kept as base64 text so it can be committed as source safely.
+          import base64
+          skin = Path("../../.github/workflows/companion/chatgpt.png.b64").read_text().strip()
+          skin_path = Path("src/main/resources/assets/mythlings/textures/entity/chatgpt.png")
+          skin_path.parent.mkdir(parents=True, exist_ok=True)
+          skin_path.write_bytes(base64.b64decode(skin))
+              shutil.copyfile(Path("../../.github/workflows/companion") / name,
+                              Path("src/main/java/dev/mythlings/entity") / name)
           shutil.copyfile(Path("../../.github/workflows/companion/ChatGptCommand.java"),
                           Path("src/main/java/dev/mythlings/world/ChatGptCommand.java"))
 
@@ -75,7 +86,7 @@ jobs:
           p = Path("src/main/java/dev/mythlings/MythlingsClient.java")
           s = p.read_text()
           marker = "        EntityRendererRegistry.register(Mythlings.ORB_PROJECTILE, ThrownItemRenderer::new);"
-          renderer = "        EntityRendererRegistry.register(Mythlings.CHATGPT_COMPANION, ctx -> new net.minecraft.client.renderer.entity.ZombieRenderer(ctx));"
+          renderer = "        net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry.registerModelLayer(MythlingModelLayers.CHATGPT_COMPANION, ChatGptCompanionModel::createLayer);\\n        EntityRendererRegistry.register(Mythlings.CHATGPT_COMPANION, ChatGptCompanionRenderer::new);"
           if renderer not in s:
               s = s.replace(marker, renderer + "\n" + marker)
           p.write_text(s)
