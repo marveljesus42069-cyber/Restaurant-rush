@@ -1,0 +1,77 @@
+package dev.mythlings.world;
+
+import com.mojang.brigadier.Command;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import dev.mythlings.Mythlings;
+import dev.mythlings.entity.Ht1CombatBot;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.level.entity.EntityTypeTest;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+public final class Ht1Command {
+    private Ht1Command() {}
+    public static void register() {
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+                dispatcher.register(Commands.literal("ht1")
+                        .then(Commands.literal("summon").executes(Ht1Command::summon))
+                        .then(Commands.literal("status").executes(Ht1Command::status))
+                        .then(Commands.literal("dismiss").executes(Ht1Command::dismiss))
+                        .then(Commands.literal("style").then(Commands.argument("style", StringArgumentType.word())
+                                .suggests((ctx, builder) -> { builder.suggest("auto"); builder.suggest("sword"); builder.suggest("axe"); builder.suggest("mace"); return builder.buildFuture(); })
+                                .executes(Ht1Command::style)))));
+    }
+    private static List<Ht1CombatBot> owned(ServerPlayer player) {
+        List<Ht1CombatBot> result = new ArrayList<>();
+        UUID id = player.getUUID();
+        for (var level : player.level().getServer().getAllLevels())
+            result.addAll(level.getEntities(EntityTypeTest.forClass(Ht1CombatBot.class), b -> id.equals(b.getOwnerUuid())));
+        return result;
+    }
+    private static int summon(CommandContext<CommandSourceStack> c) {
+        if (!(c.getSource().getEntity() instanceof ServerPlayer p)) return 0;
+        if (!owned(p).isEmpty()) { p.sendSystemMessage(Component.literal("Your HT1 fighter is already summoned.")); return 1; }
+        ServerLevel level = (ServerLevel)p.level();
+        Ht1CombatBot bot = Mythlings.HT1_COMBAT_BOT.create(level, EntitySpawnReason.COMMAND);
+        if (bot == null) return 0;
+        BlockPos at = p.blockPosition().relative(p.getDirection().getOpposite(), 2);
+        bot.snapTo(at.getX()+0.5, at.getY(), at.getZ()+0.5, p.getYRot(), 0);
+        bot.setOwnerUuid(p.getUUID());
+        level.addFreshEntity(bot);
+        p.sendSystemMessage(Component.literal("HT1 Fighter summoned. It is separate from ChatGPT. Use /ht1 style sword, axe, mace or auto."));
+        return Command.SINGLE_SUCCESS;
+    }
+    private static int style(CommandContext<CommandSourceStack> c) {
+        if (!(c.getSource().getEntity() instanceof ServerPlayer p)) return 0;
+        String s = StringArgumentType.getString(c, "style").toLowerCase(java.util.Locale.ROOT);
+        if (!List.of("auto","sword","axe","mace").contains(s)) { p.sendSystemMessage(Component.literal("Styles: auto, sword, axe, mace.")); return 0; }
+        List<Ht1CombatBot> bots = owned(p);
+        bots.forEach(b -> b.setStyle(s));
+        p.sendSystemMessage(Component.literal(bots.isEmpty() ? "Summon it with /ht1 summon first." : "HT1 style set to " + s + "."));
+        return bots.isEmpty() ? 0 : Command.SINGLE_SUCCESS;
+    }
+    private static int status(CommandContext<CommandSourceStack> c) {
+        if (!(c.getSource().getEntity() instanceof ServerPlayer p)) return 0;
+        List<Ht1CombatBot> bots = owned(p);
+        p.sendSystemMessage(Component.literal(bots.isEmpty() ? "No HT1 fighter summoned." :
+                "HT1 Fighter alive. Style: " + bots.get(0).getStyle() + ". Health: " + Math.ceil(bots.get(0).getHealth()) + "/40."));
+        return Command.SINGLE_SUCCESS;
+    }
+    private static int dismiss(CommandContext<CommandSourceStack> c) {
+        if (!(c.getSource().getEntity() instanceof ServerPlayer p)) return 0;
+        List<Ht1CombatBot> bots = owned(p);
+        bots.forEach(Ht1CombatBot::discard);
+        p.sendSystemMessage(Component.literal(bots.isEmpty() ? "No HT1 fighter was summoned." : "HT1 Fighter dismissed."));
+        return bots.isEmpty() ? 0 : Command.SINGLE_SUCCESS;
+    }
+}
