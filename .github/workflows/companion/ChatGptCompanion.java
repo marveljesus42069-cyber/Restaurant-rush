@@ -215,20 +215,19 @@ public class ChatGptCompanion extends PathfinderMob {
     }
 
     private void upgradeEquipment(ServerPlayer owner) {
-        equipUpgrade(owner, EquipmentSlot.HEAD, MythliteGear.HELMET);
-        equipUpgrade(owner, EquipmentSlot.CHEST, MythliteGear.WINGS, MythliteGear.CHESTPLATE);
-        equipUpgrade(owner, EquipmentSlot.LEGS, MythliteGear.LEGGINGS);
-        equipUpgrade(owner, EquipmentSlot.FEET, MythliteGear.BOOTS);
-        if (!getMainHandItem().is(Items.MACE)) {
-            for (int i = 0; i < owner.getInventory().getContainerSize(); i++) {
-                ItemStack stack = owner.getInventory().getItem(i);
-                if (stack.is(Items.MACE)) {
-                    ItemStack taken = owner.getInventory().removeItem(i, 1);
-                    ItemStack old = getMainHandItem();
-                    setItemSlot(EquipmentSlot.MAINHAND, taken);
-                    if (!old.isEmpty() && !owner.getInventory().add(old)) owner.drop(old, false);
-                    break;
-                }
+        upgradeArmor(owner, EquipmentSlot.HEAD);
+        upgradeArmor(owner, EquipmentSlot.CHEST);
+        upgradeArmor(owner, EquipmentSlot.LEGS);
+        upgradeArmor(owner, EquipmentSlot.FEET);
+        int currentWeapon = weaponScore(getMainHandItem());
+        for (int i = 0; i < owner.getInventory().getContainerSize(); i++) {
+            ItemStack stack = owner.getInventory().getItem(i);
+            if (weaponScore(stack) > currentWeapon) {
+                ItemStack taken = owner.getInventory().removeItem(i, 1);
+                ItemStack old = getMainHandItem();
+                setItemSlot(EquipmentSlot.MAINHAND, taken);
+                if (!old.isEmpty() && !owner.getInventory().add(old)) owner.drop(old, false);
+                break;
             }
         }
         if (!getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
@@ -237,28 +236,76 @@ public class ChatGptCompanion extends PathfinderMob {
                     ItemStack taken = owner.getInventory().removeItem(i, 1);
                     ItemStack old = getOffhandItem();
                     setItemSlot(EquipmentSlot.OFFHAND, taken);
-                    if (!old.isEmpty() && !old.is(Items.COOKED_BEEF) && !owner.getInventory().add(old)) owner.drop(old, false);
+                    if (!old.isEmpty() && !owner.getInventory().add(old)) owner.drop(old, false);
                     break;
                 }
             }
         }
     }
 
-    private void equipUpgrade(ServerPlayer owner, EquipmentSlot slot, net.minecraft.world.item.Item... choices) {
+    private void upgradeArmor(ServerPlayer owner, EquipmentSlot slot) {
+        int currentScore = armorScore(getItemBySlot(slot), slot);
         for (int i = 0; i < owner.getInventory().getContainerSize(); i++) {
             ItemStack stack = owner.getInventory().getItem(i);
-            boolean match = false;
-            for (net.minecraft.world.item.Item item : choices) if (stack.is(item)) { match = true; break; }
-            if (match) {
-                ItemStack current = getItemBySlot(slot);
-                ItemStack candidate = stack.copyWithCount(1);
-                if (!current.isEmpty() && current.getItem() == candidate.getItem()) return;
+            if (armorScore(stack, slot) > currentScore) {
                 ItemStack taken = owner.getInventory().removeItem(i, 1);
+                ItemStack old = getItemBySlot(slot);
                 setItemSlot(slot, taken);
-                if (!current.isEmpty() && !owner.getInventory().add(current)) owner.drop(current, false);
+                if (!old.isEmpty() && !owner.getInventory().add(old)) owner.drop(old, false);
                 return;
             }
         }
+    }
+
+    private int armorScore(ItemStack stack, EquipmentSlot slot) {
+        if (stack.isEmpty()) return 0;
+        var item = stack.getItem();
+        if (slot == EquipmentSlot.HEAD) {
+            if (item == MythliteGear.HELMET) return 10;
+            if (item == Items.NETHERITE_HELMET) return 9;
+            if (item == Items.DIAMOND_HELMET) return 8;
+            if (item == Items.IRON_HELMET) return 7;
+            if (item == Items.CHAINMAIL_HELMET) return 6;
+            if (item == Items.GOLDEN_HELMET) return 5;
+            if (item == Items.LEATHER_HELMET || item == Items.TURTLE_HELMET) return 4;
+        } else if (slot == EquipmentSlot.CHEST) {
+            if (item == MythliteGear.WINGS) return 11;
+            if (item == MythliteGear.CHESTPLATE) return 10;
+            if (item == Items.NETHERITE_CHESTPLATE) return 9;
+            if (item == Items.DIAMOND_CHESTPLATE) return 8;
+            if (item == Items.IRON_CHESTPLATE) return 7;
+            if (item == Items.CHAINMAIL_CHESTPLATE) return 6;
+            if (item == Items.GOLDEN_CHESTPLATE) return 5;
+            if (item == Items.LEATHER_CHESTPLATE) return 4;
+        } else if (slot == EquipmentSlot.LEGS) {
+            if (item == MythliteGear.LEGGINGS) return 10;
+            if (item == Items.NETHERITE_LEGGINGS) return 9;
+            if (item == Items.DIAMOND_LEGGINGS) return 8;
+            if (item == Items.IRON_LEGGINGS) return 7;
+            if (item == Items.CHAINMAIL_LEGGINGS) return 6;
+            if (item == Items.GOLDEN_LEGGINGS) return 5;
+            if (item == Items.LEATHER_LEGGINGS) return 4;
+        } else if (slot == EquipmentSlot.FEET) {
+            if (item == MythliteGear.BOOTS) return 10;
+            if (item == Items.NETHERITE_BOOTS) return 9;
+            if (item == Items.DIAMOND_BOOTS) return 8;
+            if (item == Items.IRON_BOOTS) return 7;
+            if (item == Items.CHAINMAIL_BOOTS) return 6;
+            if (item == Items.GOLDEN_BOOTS) return 5;
+            if (item == Items.LEATHER_BOOTS) return 4;
+        }
+        return 0;
+    }
+
+    private int weaponScore(ItemStack stack) {
+        if (stack.is(Items.MACE)) return 12;
+        if (stack.is(Items.NETHERITE_SWORD)) return 11;
+        if (stack.is(Items.DIAMOND_SWORD)) return 10;
+        if (stack.is(Items.NETHERITE_AXE)) return 9;
+        if (stack.is(Items.IRON_SWORD) || stack.is(Items.DIAMOND_AXE)) return 8;
+        if (stack.is(Items.IRON_AXE)) return 7;
+        if (stack.is(Items.STONE_SWORD)) return 6;
+        return 0;
     }
 
     private void tryCatchNearbyMythling(ServerLevel server, ServerPlayer owner) {
