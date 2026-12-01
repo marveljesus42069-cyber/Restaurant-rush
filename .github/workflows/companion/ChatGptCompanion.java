@@ -67,11 +67,13 @@ public class ChatGptCompanion extends PathfinderMob {
 
     public static AttributeSupplier.Builder createCompanionAttributes() {
         return PathfinderMob.createMobAttributes()
-                .add(Attributes.MAX_HEALTH, 40.0)
-                .add(Attributes.MOVEMENT_SPEED, 0.36)
-                .add(Attributes.ATTACK_DAMAGE, 8.0)
-                .add(Attributes.FOLLOW_RANGE, 40.0)
-                .add(Attributes.KNOCKBACK_RESISTANCE, 0.15);
+                .add(Attributes.MAX_HEALTH, 50.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.40)
+                .add(Attributes.ATTACK_DAMAGE, 10.0)
+                .add(Attributes.ARMOR, 8.0)
+                .add(Attributes.ARMOR_TOUGHNESS, 4.0)
+                .add(Attributes.FOLLOW_RANGE, 48.0)
+                .add(Attributes.KNOCKBACK_RESISTANCE, 0.25);
     }
 
     @Override
@@ -333,7 +335,12 @@ public class ChatGptCompanion extends PathfinderMob {
                 || stack.is(Items.RAW_COPPER) || stack.is(Items.IRON_INGOT) || stack.is(Items.GOLD_INGOT)
                 || stack.is(Items.COPPER_INGOT) || stack.is(Items.DIAMOND) || stack.is(Items.EMERALD)
                 || stack.is(Items.REDSTONE) || stack.is(Items.LAPIS_LAZULI) || stack.is(Items.STICK)
-                || stack.is(Items.BREAD) || stack.is(Items.COOKED_BEEF) || stack.is(Items.BAKED_POTATO);
+                || stack.is(Items.BREAD) || stack.is(Items.COOKED_BEEF) || stack.is(Items.BAKED_POTATO)
+                || stack.is(Items.COOKED_PORKCHOP) || stack.is(Items.COOKED_MUTTON)
+                || stack.is(Items.COOKED_CHICKEN) || stack.is(Items.COOKED_COD)
+                || stack.is(Items.COOKED_SALMON) || stack.is(Items.COOKED_RABBIT)
+                || stack.is(Items.GOLDEN_CARROT) || stack.is(Items.GOLDEN_APPLE)
+                || stack.is(Items.APPLE) || stack.is(Items.CARROT) || stack.is(Items.POTATO);
     }
 
     private BlockPos findNearbyWater() {
@@ -358,7 +365,11 @@ public class ChatGptCompanion extends PathfinderMob {
         for (int i = 0; i < owner.getInventory().getContainerSize(); i++) {
             ItemStack stack = owner.getInventory().getItem(i);
             if (stack.is(Items.COOKED_BEEF) || stack.is(Items.BREAD) || stack.is(Items.COOKED_PORKCHOP)
-                    || stack.is(Items.COOKED_MUTTON) || stack.is(Items.COOKED_CHICKEN) || stack.is(Items.BAKED_POTATO)) {
+                    || stack.is(Items.COOKED_MUTTON) || stack.is(Items.COOKED_CHICKEN) || stack.is(Items.BAKED_POTATO)
+                    || stack.is(Items.COOKED_COD) || stack.is(Items.COOKED_SALMON)
+                    || stack.is(Items.COOKED_RABBIT) || stack.is(Items.GOLDEN_CARROT)
+                    || stack.is(Items.GOLDEN_APPLE) || stack.is(Items.APPLE) || stack.is(Items.CARROT)
+                    || stack.is(Items.POTATO)) {
                 owner.getInventory().removeItem(i, 1);
                 foodLevel = Math.min(20, foodLevel + 8);
                 heal(4.0F);
