@@ -135,14 +135,14 @@ public final class RiftStrategyLab {
      * AUTO's fused brain uses the strongest learned specialist for the current
      * matchup, blended with AUTO's own tournament winner.
      */
-    public static synchronized Genome fusedFor(LivingEntity enemy, double distanceSquared) {
+    public static synchronized Genome fusedFor(LivingEntity enemy, double distanceSquared, Genome autoCandidate) {
         String specialist = "sword";
         if (enemy.isBlocking()) specialist = "axe";
         else if (!enemy.onGround() || enemy.getArmorValue() >= 12) specialist = "mace";
         else if (distanceSquared > 64.0 && distanceSquared < 625.0) specialist = "cart";
         else if (distanceSquared > 25.0 && distanceSquared <= 64.0) specialist = "spear";
         else if (enemy.getMainHandItem().is(Items.MACE)) specialist = "crystal";
-        return best("auto").blend(best(specialist), -1);
+        return (autoCandidate == null ? best("auto") : autoCandidate).blend(best(specialist), -1);
     }
 
     public static synchronized String report() {
