@@ -36,6 +36,11 @@ public final class Ht1CombatBot extends PathfinderMob {
     private int comboCooldown;
     private int comboStage;
     private int jumpResetCooldown;
+    private int anchorCooldown;
+    private int anchorStage;
+    private int anchorDelay;
+    private net.minecraft.core.BlockPos firstAnchor = null;
+    private net.minecraft.core.BlockPos secondAnchor = null;
 
     public Ht1CombatBot(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -96,6 +101,8 @@ public final class Ht1CombatBot extends PathfinderMob {
         manageElytraDive();
         if (comboCooldown > 0) comboCooldown--;
         if (jumpResetCooldown > 0) jumpResetCooldown--;
+        if (anchorCooldown > 0) anchorCooldown--;
+        tickDoubleAnchor();
         // Break off combat and seek water if environmental damage catches the bot.
         if ((isOnFire() || isInLava()) && tickCount % 10 == 0) {
             setTarget(null);
@@ -158,6 +165,98 @@ public final class Ht1CombatBot extends PathfinderMob {
         } else if (onGround() && !chestplateBeforeFlight.isEmpty()) {
             setItemSlot(EquipmentSlot.CHEST, chestplateBeforeFlight);
             chestplateBeforeFlight = ItemStack.EMPTY;
+        }
+    }
+
+    /**
+     * HT1's double-anchor combo. It places two fully charged anchors beside a
+     * grounded target, then detonates them in a short staggered sequence. The
+     * bot keeps a blast-radius safety margin and uses NONE block interaction so
+     * the combo damages fighters without tearing up the arena.
+     */
+    private void tickDoubleAnchor() {
+        if (level().isClientSide()) return;
+        if (anchorStage > 0) {
+            if (--anchorDelay > 0) return;
+            if (anchorStage == 1) {
+                detonateAnchor(firstAnchor);
+                anchorStage = 2;
+                anchorDelay = 2;
+                return;
+            }
+            var enemy = getTarget();
+            if (enemy != null && enemy.isAlive() && secondAnchor != null
+                    && enemy.distanceToSqr(Vec3.atCenterOf(secondAnchor)) < 100.0) {
+                detonateAnchor(secondAnchor);
+            } else {
+                removeAnchor(secondAnchor);
+            }
+            firstAnchor = null;
+            secondAnchor = null;
+            anchorStage = 0;
+            anchorCooldown = 180;
+            return;
+        }
+
+        var enemy = getTarget();
+        if (anchorCooldown > 0 || enemy == null || !enemy.isAlive()
+                || !(enemy instanceof net.minecraft.world.entity.LivingEntity)
+                || distanceToSqr(enemy) < 6.25 || distanceToSqr(enemy) > 25.0
+                || isInWater() || isInLava() || !onGround()) return;
+
+        net.minecraft.core.BlockPos targetPos = enemy.blockPosition();
+        java.util.ArrayList<net.minecraft.core.BlockPos> candidates = new java.util.ArrayList<>();
+        int[][] offsets = {{1,0},{-1,0},{0,1},{0,-1},{2,0},{-2,0},{0,2},{0,-2}};
+        for (int[] offset : offsets) {
+            net.minecraft.core.BlockPos pos = targetPos.offset(offset[0], 0, offset[1]);
+            if (!level().getBlockState(pos).isAir()
+                    || !level().getBlockState(pos.below()).isSolid()
+                    || distanceToSqr(Vec3.atCenterOf(pos)) < 20.25
+                    || enemy.distanceToSqr(Vec3.atCenterOf(pos)) > 12.25) continue;
+            candidates.add(pos);
+        }
+        if (candidates.size() < 2) return;
+
+        net.minecraft.world.level.block.state.BlockState charged =
+                net.minecraft.world.level.block.Blocks.RESPAWN_ANCHOR.defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE, 4);
+        firstAnchor = candidates.get(0);
+        secondAnchor = null;
+        for (int i = 1; i < candidates.size(); i++) {
+            if (candidates.get(i).distSqr(firstAnchor) >= 4.0) {
+                secondAnchor = candidates.get(i);
+                break;
+            }
+        }
+        if (secondAnchor == null) { firstAnchor = null; return; }
+        if (!level().setBlockAndUpdate(firstAnchor, charged)) {
+            firstAnchor = null;
+            secondAnchor = null;
+            return;
+        }
+        if (!level().setBlockAndUpdate(secondAnchor, charged)) {
+            removeAnchor(firstAnchor);
+            firstAnchor = null;
+            secondAnchor = null;
+            return;
+        }
+        anchorStage = 1;
+        anchorDelay = 2;
+        setSprinting(false);
+        getNavigation().stop();
+    }
+
+    private void detonateAnchor(net.minecraft.core.BlockPos pos) {
+        if (pos == null) return;
+        removeAnchor(pos);
+        level().explode(this, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
+                4.0F, Level.ExplosionInteraction.NONE);
+    }
+
+    private void removeAnchor(net.minecraft.core.BlockPos pos) {
+        if (pos != null && level().getBlockState(pos).is(
+                net.minecraft.world.level.block.Blocks.RESPAWN_ANCHOR)) {
+            level().setBlockAndUpdate(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
         }
     }
 
@@ -310,7 +409,7 @@ public final class Ht1CombatBot extends PathfinderMob {
 
             // Jump-reset timing: hop as a combo is about to reconnect, then sprint
             // back in. This varies the reset timing so it is not a fixed macro.
-            if (onGround() && distance < (mace ? 100.0 : 36.0)
+            if (jumpResetCooldown == 0 && onGround() && distance < (mace ? 100.0 : 36.0)
                     && (enemy.getY() > getY() + 0.35
                     || getRandom().nextInt(mace ? 3 : 6) == 0)) {
                 jumpControl.jump();
