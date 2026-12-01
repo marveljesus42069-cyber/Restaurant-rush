@@ -27,6 +27,7 @@ public final class ChatGptCommand {
                         .then(Commands.literal("summon").executes(ChatGptCommand::summon))
                         .then(Commands.literal("follow").executes(c -> setFollowing(c, true)))
                         .then(Commands.literal("stay").executes(c -> setFollowing(c, false)))
+                        .then(Commands.literal("explore").executes(ChatGptCommand::explore))
                         .then(Commands.literal("come").executes(ChatGptCommand::come))
                         .then(Commands.literal("status").executes(ChatGptCommand::status))));
     }
@@ -44,7 +45,7 @@ public final class ChatGptCommand {
         companion.snapTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, player.getYRot(), 0);
         companion.setOwnerUuid(player.getUUID());
         ((net.minecraft.server.level.ServerLevel) player.level()).addFreshEntity(companion);
-        player.sendSystemMessage(Component.literal("ChatGPT joined your world! Try /chatgpt follow, /chatgpt stay or /chatgpt come."));
+        player.sendSystemMessage(Component.literal("ChatGPT joined your world! Try /chatgpt follow, /chatgpt stay, /chatgpt explore or /chatgpt come."));
         return Command.SINGLE_SUCCESS;
     }
 
@@ -54,6 +55,15 @@ public final class ChatGptCommand {
         companions.forEach(c -> c.setFollowing(follow));
         player.sendSystemMessage(Component.literal(companions.isEmpty() ? "Use /chatgpt summon first."
                 : follow ? "ChatGPT will follow you." : "ChatGPT will stay here."));
+        return companions.isEmpty() ? 0 : Command.SINGLE_SUCCESS;
+    }
+
+    private static int explore(CommandContext<CommandSourceStack> context) {
+        if (!(context.getSource().getEntity() instanceof ServerPlayer player)) return 0;
+        List<ChatGptCompanion> companions = owned(player);
+        companions.forEach(c -> c.setExploring(true));
+        player.sendSystemMessage(Component.literal(companions.isEmpty() ? "Use /chatgpt summon first."
+                : "I'll explore nearby and stay within about 14 blocks of you."));
         return companions.isEmpty() ? 0 : Command.SINGLE_SUCCESS;
     }
 
@@ -76,7 +86,8 @@ public final class ChatGptCommand {
         if (!(context.getSource().getEntity() instanceof ServerPlayer player)) return 0;
         List<ChatGptCompanion> companions = owned(player);
         player.sendSystemMessage(Component.literal(companions.isEmpty() ? "ChatGPT is not currently spawned."
-                : "ChatGPT is alive. Mode: " + (companions.get(0).isFollowing() ? "following" : "staying") + "."));
+                : "ChatGPT is alive. Mode: " + (companions.get(0).isFollowing() ? "following"
+                : companions.get(0).isExploring() ? "exploring nearby" : "staying") + "."));
         return Command.SINGLE_SUCCESS;
     }
 
