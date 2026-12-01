@@ -147,7 +147,7 @@ public final class Ht1CombatBot extends PathfinderMob {
                 if (chestplateBeforeFlight.isEmpty()) chestplateBeforeFlight = chest.copy();
                 setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.ELYTRA));
             }
-            startFallFlying();
+            setPose(net.minecraft.world.entity.Pose.FALL_FLYING);
             Vec3 forward = new Vec3(-Math.sin(getYRot() * Math.PI / 180.0), 0.0,
                     Math.cos(getYRot() * Math.PI / 180.0));
             Vec3 velocity = getDeltaMovement();
@@ -174,7 +174,7 @@ public final class Ht1CombatBot extends PathfinderMob {
             Vec3 closest = relative.add(velocity.scale(time));
             // A pearl that is about to hit HT1 is intercepted before it can teleport
             // its thrower behind the bot. Other projectiles are dodged normally.
-            if (projectile.getType() == EntityType.ENDER_PEARL
+            if (projectile instanceof net.minecraft.world.entity.projectile.ThrownEnderpearl
                     && relative.lengthSqr() < 3.0 && closest.lengthSqr() < 1.0) {
                 projectile.discard();
                 continue;
@@ -262,7 +262,7 @@ public final class Ht1CombatBot extends PathfinderMob {
             // dive gets a short smash window; heavy armor gets a stronger breach window.
             var attackAttribute = getAttribute(Attributes.ATTACK_DAMAGE);
             if (attackAttribute != null) {
-                double attackPower = mace && !onGround() && getFallDistance() > 1.0F ? 38.0
+                double attackPower = mace && !onGround() && getDeltaMovement().y < -0.18 ? 38.0
                         : mace && enemy.getArmorValue() >= 15 ? 31.0
                         : axe && shield ? 25.0 : 22.0;
                 attackAttribute.setBaseValue(attackPower);
