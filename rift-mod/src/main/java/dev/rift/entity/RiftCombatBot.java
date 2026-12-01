@@ -417,6 +417,16 @@ public final class RiftCombatBot extends PathfinderMob {
         return hit;
     }
 
+    /** Trigger the visible first-person-style arm swing for scripted combo hits.
+     * Vanilla MeleeAttackGoal already swings for ordinary attacks; this helper
+     * is used only by the spear-to-mace sequence that calls damage directly.
+     */
+    private boolean performAnimatedComboHit(net.minecraft.server.level.ServerLevel serverLevel,
+                                             net.minecraft.world.entity.Entity target) {
+        swing(InteractionHand.MAIN_HAND);
+        return doHurtTarget(serverLevel, target);
+    }
+
     @Override public void tick() {
         super.tick();
         if (level().isClientSide()) return;
@@ -888,7 +898,7 @@ public final class RiftCombatBot extends PathfinderMob {
             }
             if (!spearComboHitLanded && distanceToSqr(enemy) <= 6.25
                     && level() instanceof net.minecraft.server.level.ServerLevel server) {
-                spearComboHitLanded = doHurtTarget(server, enemy);
+                spearComboHitLanded = performAnimatedComboHit(server, enemy);
                 if (spearComboHitLanded) {
                     spearComboStage = 2;
                     spearComboTicks = 24;
@@ -905,7 +915,7 @@ public final class RiftCombatBot extends PathfinderMob {
         } else if (spearComboStage == 2) {
             if (getDeltaMovement().y < -0.12 && distanceToSqr(enemy) <= 20.25
                     && level() instanceof net.minecraft.server.level.ServerLevel server) {
-                doHurtTarget(server, enemy);
+                performAnimatedComboHit(server, enemy);
                 spearComboStage = 0;
                 spearComboTarget = null;
                 spearComboCooldown = 85;
@@ -1474,10 +1484,15 @@ public final class RiftCombatBot extends PathfinderMob {
                         Math.cos(yaw + Math.PI / 2.0)).scale(side);
                 if (forward > 0.1F && !hasGroundSupport(forwardVector)) safeForward = 0.0F;
                 if (Math.abs(side) > 0.1F && !hasGroundSupport(sideVector)) safeSide = 0.0F;
-                // Use one movement controller at a time: navigation at range,
-                // controlled strafing in the actual melee pocket.
-                if (distance < activeGenome.preferredRange() * activeGenome.preferredRange()) getNavigation().stop();
-                getMoveControl().strafe(safeForward, safeSide);
+                // Let path navigation handle the approach. Repeated STRAFE
+                // commands at medium range fought the path controller and made
+                // RIFT wobble/side-step instead of walking naturally.
+                // Only use a small, deliberate orbit once inside melee range.
+                if (distance <= 9.0) {
+                    getNavigation().stop();
+                    getMoveControl().strafe(Math.min(0.35F, safeForward),
+                            Math.max(-0.30F, Math.min(0.30F, safeSide)));
+                }
             }
 
             // Jump-reset timing: hop as a combo is about to reconnect, then sprint
