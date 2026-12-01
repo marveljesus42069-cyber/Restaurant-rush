@@ -18,6 +18,7 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.UUID;
@@ -34,6 +35,9 @@ public final class Ht1CombatBot extends PathfinderMob {
 
     public Ht1CombatBot(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
+        setPathfindingMalus(PathType.LAVA, 24.0F);
+        setPathfindingMalus(PathType.DAMAGE_FIRE, 16.0F);
+        setPathfindingMalus(PathType.DANGER_FIRE, 8.0F);
         setPersistenceRequired();
         setCustomName(net.minecraft.network.chat.Component.literal("HT1 Fighter"));
         setCustomNameVisible(true);
@@ -87,6 +91,13 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (level().isClientSide() || !isAlive()) return;
         if (healCooldown > 0) healCooldown--;
         if (tickCount % 2 == 0) dodgeIncomingProjectile();
+        // Break off combat and seek water if environmental damage catches the bot.
+        if ((isOnFire() || isInLava()) && tickCount % 10 == 0) {
+            setTarget(null);
+            setSprinting(true);
+            var water = findNearbyWater();
+            if (water != null) getNavigation().moveTo(water.getX() + 0.5, water.getY(), water.getZ() + 0.5, 1.6);
+        }
         // Finish the golden-apple animation, then restore the weapon that was equipped.
         if (healing && !isUsingItem()) {
             setItemSlot(EquipmentSlot.MAINHAND, weaponBeforeHealing);
@@ -137,6 +148,23 @@ public final class Ht1CombatBot extends PathfinderMob {
                 return;
             }
         }
+    }
+
+
+    /** Find a nearby water block to extinguish fire damage. */
+    private net.minecraft.core.BlockPos findNearbyWater() {
+        net.minecraft.core.BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        net.minecraft.core.BlockPos origin = blockPosition();
+        for (int dx = -8; dx <= 8; dx++) for (int dy = -4; dy <= 4; dy++) for (int dz = -8; dz <= 8; dz++) {
+            net.minecraft.core.BlockPos pos = origin.offset(dx, dy, dz);
+            if (level().getBlockState(pos).getFluidState().is(net.minecraft.tags.FluidTags.WATER)
+                    && level().getBlockState(pos.above()).isAir()) {
+                double distance = pos.distToCenterSqr(position());
+                if (distance < bestDistance) { best = pos; bestDistance = distance; }
+            }
+        }
+        return best;
     }
 
     private final class AdaptiveFightGoal extends MeleeAttackGoal {
