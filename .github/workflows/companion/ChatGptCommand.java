@@ -32,6 +32,7 @@ public final class ChatGptCommand {
                         .then(Commands.literal("protect").executes(ChatGptCommand::protect))
                         .then(Commands.literal("come").executes(ChatGptCommand::come))
                         .then(Commands.literal("status").executes(ChatGptCommand::status))
+                        .then(Commands.literal("independent").executes(ChatGptCommand::independent))
                         .then(Commands.literal("do").then(Commands.argument("instruction", StringArgumentType.greedyString()).executes(ChatGptCommand::instruction)))
                         .then(Commands.literal("talk").then(Commands.argument("instruction", StringArgumentType.greedyString()).executes(ChatGptCommand::instruction)))));
     }
@@ -95,6 +96,15 @@ public final class ChatGptCommand {
         return companions.isEmpty() ? 0 : Command.SINGLE_SUCCESS;
     }
 
+    private static int independent(CommandContext<CommandSourceStack> context) {
+        if (!(context.getSource().getEntity() instanceof ServerPlayer player)) return 0;
+        List<ChatGptCompanion> companions = owned(player);
+        companions.forEach(ChatGptCompanion::setIndependent);
+        player.sendSystemMessage(Component.literal(companions.isEmpty() ? "Use /chatgpt summon first."
+                : "I'll make my own decisions, explore nearby, and return if I get too far away."));
+        return companions.isEmpty() ? 0 : Command.SINGLE_SUCCESS;
+    }
+
     private static int status(CommandContext<CommandSourceStack> context) {
         if (!(context.getSource().getEntity() instanceof ServerPlayer player)) return 0;
         List<ChatGptCompanion> companions = owned(player);
@@ -128,12 +138,15 @@ public final class ChatGptCommand {
         } else if (text.contains("come here") || text.equals("come")) {
             for (ChatGptCompanion c : companions) if (c.level() == player.level()) { c.setFollowing(true); c.getNavigation().moveTo(player, 1.6); }
             player.sendSystemMessage(Component.literal("Coming to you."));
+        } else if (text.contains("independent") || text.contains("your choice") || text.contains("do your own thing")) {
+            companions.forEach(ChatGptCompanion::setIndependent);
+            player.sendSystemMessage(Component.literal("I will make my own decisions, explore nearby, and return if I get too far away."));
         } else if (text.contains("status") || text.contains("how are you")) {
             return status(context);
         } else if (text.contains("catch") || text.contains("mythling")) {
             player.sendSystemMessage(Component.literal("I look for nearby wild Mythlings when I am not fighting. Keep capture orbs in your inventory."));
         } else if (text.contains("help")) {
-            player.sendSystemMessage(Component.literal("Try: follow me, stay here, explore, protect me, come here, status, or catch Mythlings."));
+            player.sendSystemMessage(Component.literal("Try: follow me, stay here, explore, protect me, come here, be independent, status, or catch Mythlings."));
         } else {
             player.sendSystemMessage(Component.literal("I do not understand that order yet. Try /chatgpt do help."));
         }
