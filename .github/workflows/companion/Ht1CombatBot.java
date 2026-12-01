@@ -508,13 +508,15 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (nextInstaCart) {
             // Insta Cart: commit the burning projectile first, then place the
             // rail and TNT minecart during its flight window.
-            var arrow = net.minecraft.world.entity.EntityType.ARROW.create(level());
+            var arrow = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.get(
+                    net.minecraft.resources.ResourceLocation.parse("minecraft:arrow")).create(level());
             if (arrow == null) return;
-            arrow.setOwner(this);
-            arrow.setPos(eye.x, eye.y - 0.12, eye.z);
-            arrow.shoot(aim.x, aim.y, aim.z, 3.15F, 0.25F);
-            arrow.setSecondsOnFire(100);
-            if (!level().addFreshEntity(arrow)) return;
+            if (!(arrow instanceof net.minecraft.world.entity.projectile.AbstractArrow projectile)) return;
+            projectile.setOwner(this);
+            projectile.setPos(eye.x, eye.y - 0.12, eye.z);
+            projectile.shoot(aim.x, aim.y, aim.z, 3.15F, 0.25F);
+            projectile.setSecondsOnFire(100);
+            if (!level().addFreshEntity(projectile)) return;
             cartPlacement = railPos;
             cartTargetUuid = enemy.getUUID();
             cartStage = 1;
@@ -544,10 +546,14 @@ public final class Ht1CombatBot extends PathfinderMob {
             level().removeBlock(firePos, false);
             return;
         }
-        arrow.setOwner(this);
-        arrow.setPos(eye.x, eye.y - 0.12, eye.z);
-        arrow.shoot(aim.x, aim.y, aim.z, 3.15F, 0.0F);
-        if (!level().addFreshEntity(arrow)) level().removeBlock(firePos, false);
+        if (!(arrow instanceof net.minecraft.world.entity.projectile.AbstractArrow projectile)) {
+            level().removeBlock(firePos, false);
+            return;
+        }
+        projectile.setOwner(this);
+        projectile.setPos(eye.x, eye.y - 0.12, eye.z);
+        projectile.shoot(aim.x, aim.y, aim.z, 3.15F, 0.0F);
+        if (!level().addFreshEntity(projectile)) level().removeBlock(firePos, false);
         cartCooldown = 220;
         nextInstaCart = true;
         setSprinting(false);
@@ -559,7 +565,8 @@ public final class Ht1CombatBot extends PathfinderMob {
                 || !level().getBlockState(railPos.below()).isSolid()) return false;
         if (!level().setBlockAndUpdate(railPos,
                 net.minecraft.world.level.block.Blocks.RAIL.defaultBlockState())) return false;
-        var cart = net.minecraft.world.entity.EntityType.TNT_MINECART.create(level());
+        var cart = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.get(
+                net.minecraft.resources.ResourceLocation.parse("minecraft:tnt_minecart")).create(level());
         if (cart == null) {
             level().removeBlock(railPos, false);
             return false;
