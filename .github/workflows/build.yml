@@ -57,7 +57,7 @@ jobs:
           shutil.copyfile(Path("../../.github/workflows/companion/Ht1Command.java"), world_dir / "Ht1Command.java")
           shutil.copyfile(Path("../../.github/workflows/companion/Ht1CombatBotRenderer.java"), client_dir / "Ht1CombatBotRenderer.java")
 
-          # Make the custom player model capable of displaying held items.
+          # Make the custom player model capable of displaying held items.\n          # HT1 gets a dedicated held-item layer and attack-arm pose.
           import re
           state_files = list(Path("src/main/java").rglob("MythlingRenderState.java"))
           if not state_files:
