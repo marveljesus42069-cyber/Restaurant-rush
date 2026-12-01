@@ -28,6 +28,7 @@ public final class ChatGptCommand {
                         .then(Commands.literal("follow").executes(c -> setFollowing(c, true)))
                         .then(Commands.literal("stay").executes(c -> setFollowing(c, false)))
                         .then(Commands.literal("explore").executes(ChatGptCommand::explore))
+                        .then(Commands.literal("protect").executes(ChatGptCommand::protect))
                         .then(Commands.literal("come").executes(ChatGptCommand::come))
                         .then(Commands.literal("status").executes(ChatGptCommand::status))));
     }
@@ -67,6 +68,15 @@ public final class ChatGptCommand {
         return companions.isEmpty() ? 0 : Command.SINGLE_SUCCESS;
     }
 
+    private static int protect(CommandContext<CommandSourceStack> context) {
+        if (!(context.getSource().getEntity() instanceof ServerPlayer player)) return 0;
+        List<ChatGptCompanion> companions = owned(player);
+        companions.forEach(c -> c.setGuarding(true));
+        player.sendSystemMessage(Component.literal(companions.isEmpty() ? "Use /chatgpt summon first."
+                : "I'll guard you and stay close. I'll attack monsters targeting you."));
+        return companions.isEmpty() ? 0 : Command.SINGLE_SUCCESS;
+    }
+
     private static int come(CommandContext<CommandSourceStack> context) {
         if (!(context.getSource().getEntity() instanceof ServerPlayer player)) return 0;
         List<ChatGptCompanion> companions = owned(player);
@@ -87,7 +97,8 @@ public final class ChatGptCommand {
         List<ChatGptCompanion> companions = owned(player);
         player.sendSystemMessage(Component.literal(companions.isEmpty() ? "ChatGPT is not currently spawned."
                 : "ChatGPT is alive. Mode: " + (companions.get(0).isFollowing() ? "following"
-                : companions.get(0).isExploring() ? "exploring nearby" : "staying") + "."));
+                : companions.get(0).isExploring() ? "exploring nearby"
+                : companions.get(0).isGuarding() ? "protecting you" : "staying") + "."));
         return Command.SINGLE_SUCCESS;
     }
 
