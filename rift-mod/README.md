@@ -18,4 +18,4 @@ The tournament reports live measured encounters; it does not fabricate simulated
 
 ## Build
 
-The GitHub Actions workflow builds the source in this folder as its own mod JAR. The build reuses the repository's verified Fabric Loom version configuration, but compiles only `rift-mod/src`. The resulting JAR declares only Fabric Loader, Minecraft, and Fabric API dependencies.
+This folder is a complete Fabric Loom project with its own `build.gradle`, `settings.gradle`, and `gradle.properties`. Build it with Java 25 and Gradle 9.8 using `gradle assemble`. The resulting JAR declares only Fabric Loader, Minecraft, and Fabric API dependencies.
