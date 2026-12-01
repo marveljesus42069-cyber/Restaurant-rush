@@ -60,6 +60,14 @@ jobs:
           skin_path.parent.mkdir(parents=True, exist_ok=True)
           skin_path.write_bytes(base64.b64decode(skin))
 
+
+          # Let the companion's owner receive Mythlings it catches with an orb.
+          p = Path("src/main/java/dev/mythlings/entity/OrbProjectile.java")
+          s = p.read_text()
+          s = s.replace("m.beginCapture(tier, success, getOwner() instanceof Player p ? p : null, this);",
+                        "Player catcher = getOwner() instanceof Player p ? p : getOwner() instanceof ChatGptCompanion c ? c.getOwnerPlayer() : null;\n        m.beginCapture(tier, success, catcher, this);")
+          p.write_text(s)
+
           p = Path("src/main/java/dev/mythlings/Mythlings.java")
           s = p.read_text()
           s = s.replace("import dev.mythlings.entity.MythlingEntity;",
