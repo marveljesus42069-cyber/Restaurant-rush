@@ -36,32 +36,29 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import base64
           import shutil
+
           p = Path("src/main/java/dev/mythlings/item/TrackerItem.java")
-          s = p.read_text().replace("sp.displayClientMessage(", "sp.sendSystemMessage(").replace("), true);", "));")
-          p.write_text(s)
+          p.write_text(p.read_text().replace("sp.displayClientMessage(", "sp.sendSystemMessage(").replace("), true);", "));"))
           p = Path("src/main/java/dev/mythlings/entity/MythlingEntity.java")
           p.write_text(p.read_text().replace("startRiding(player, true)", "startRiding(player, true, true)"))
           p = Path("src/main/java/dev/mythlings/world/AttackFx.java")
           p.write_text(p.read_text().replace("level.random.nextInt()", "level.getRandom().nextInt()"))
 
-          # Add the companion classes to the existing Mythlings mod source tree.
+          entity_dir = Path("src/main/java/dev/mythlings/entity")
+          client_dir = Path("src/main/java/dev/mythlings/client")
+          world_dir = Path("src/main/java/dev/mythlings/world")
           for name in ("ChatGptCompanion.java", "CompanionRespawns.java"):
-              shutil.copyfile(Path("../../.github/workflows/companion") / name,
-                              Path("src/main/java/dev/mythlings/entity") / name)
+              shutil.copyfile(Path("../../.github/workflows/companion") / name, entity_dir / name)
           for name in ("ChatGptCompanionModel.java", "ChatGptCompanionRenderer.java", "MythlingModelLayers.java"):
-              shutil.copyfile(Path("../../.github/workflows/companion") / name,
-                              Path("src/main/java/dev/mythlings/client") / name)
-          # Decode the small PNG skin kept as base64 text so it can be committed as source safely.
-          import base64
+              shutil.copyfile(Path("../../.github/workflows/companion") / name, client_dir / name)
+          shutil.copyfile(Path("../../.github/workflows/companion/ChatGptCommand.java"), world_dir / "ChatGptCommand.java")
+
           skin = Path("../../.github/workflows/companion/chatgpt.png.b64").read_text().strip()
           skin_path = Path("src/main/resources/assets/mythlings/textures/entity/chatgpt.png")
           skin_path.parent.mkdir(parents=True, exist_ok=True)
           skin_path.write_bytes(base64.b64decode(skin))
-              shutil.copyfile(Path("../../.github/workflows/companion") / name,
-                              Path("src/main/java/dev/mythlings/entity") / name)
-          shutil.copyfile(Path("../../.github/workflows/companion/ChatGptCommand.java"),
-                          Path("src/main/java/dev/mythlings/world/ChatGptCommand.java"))
 
           p = Path("src/main/java/dev/mythlings/Mythlings.java")
           s = p.read_text()
@@ -70,7 +67,7 @@ jobs:
           s = s.replace("public static EntityType<OrbProjectile> ORB_PROJECTILE;",
                         "public static EntityType<OrbProjectile> ORB_PROJECTILE;\n    public static EntityType<ChatGptCompanion> CHATGPT_COMPANION;")
           marker = "        registerCreativeTab();"
-          registration = '''
+          registration = """
                   ResourceKey<EntityType<?>> companionKey = ResourceKey.create(Registries.ENTITY_TYPE, id("chatgpt_companion"));
                   CHATGPT_COMPANION = Registry.register(BuiltInRegistries.ENTITY_TYPE, companionKey,
                           EntityType.Builder.of(ChatGptCompanion::new, MobCategory.CREATURE)
@@ -78,16 +75,18 @@ jobs:
                   FabricDefaultAttributeRegistry.register(CHATGPT_COMPANION, ChatGptCompanion.createCompanionAttributes());
                   CompanionRespawns.register();
                   ChatGptCommand.register();
-          '''
+          """
           if "CHATGPT_COMPANION = Registry.register" not in s:
               s = s.replace(marker, marker + "\n" + registration)
           p.write_text(s)
 
           p = Path("src/main/java/dev/mythlings/MythlingsClient.java")
           s = p.read_text()
+          s = s.replace("import dev.mythlings.client.MythlingRenderer;",
+                        "import dev.mythlings.client.MythlingRenderer;\nimport dev.mythlings.client.ChatGptCompanionRenderer;\nimport dev.mythlings.client.ChatGptCompanionModel;\nimport dev.mythlings.client.MythlingModelLayers;")
           marker = "        EntityRendererRegistry.register(Mythlings.ORB_PROJECTILE, ThrownItemRenderer::new);"
-          renderer = "        net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry.registerModelLayer(MythlingModelLayers.CHATGPT_COMPANION, ChatGptCompanionModel::createLayer);\\n        EntityRendererRegistry.register(Mythlings.CHATGPT_COMPANION, ChatGptCompanionRenderer::new);"
-          if renderer not in s:
+          renderer = "        net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry.registerModelLayer(MythlingModelLayers.CHATGPT_COMPANION, ChatGptCompanionModel::createLayer);\n        EntityRendererRegistry.register(Mythlings.CHATGPT_COMPANION, ChatGptCompanionRenderer::new);"
+          if "ChatGptCompanionRenderer::new" not in s:
               s = s.replace(marker, renderer + "\n" + marker)
           p.write_text(s)
           PY
