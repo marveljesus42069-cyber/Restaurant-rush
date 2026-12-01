@@ -393,8 +393,13 @@ public class ChatGptCompanion extends PathfinderMob {
                     && distanceTo(owner) <= 18.0 && super.canUse();
         }
         @Override public boolean canContinueToUse() {
-            return independent && !following && !exploring && !guarding && getTarget() == null
-                    && super.canContinueToUse();
+            if (!independent || following || exploring || guarding || getTarget() != null
+                    || !(level() instanceof ServerLevel server)) return false;
+            ServerPlayer owner = ownerUuid == null ? null : server.getServer().getPlayerList().getPlayer(ownerUuid);
+            // A wander is only allowed while the owner remains nearby; the tick loop
+            // guides the companion home if it crosses the personal-space boundary.
+            return owner != null && owner.isAlive() && owner.level() == level()
+                    && distanceTo(owner) <= 20.0 && super.canContinueToUse();
         }
     }
 
@@ -408,7 +413,10 @@ public class ChatGptCompanion extends PathfinderMob {
                     && super.canUse();
         }
         @Override public boolean canContinueToUse() {
-            return exploring && !following && getTarget() == null && super.canContinueToUse();
+            if (!exploring || following || getTarget() != null || !(level() instanceof ServerLevel server)) return false;
+            ServerPlayer owner = ownerUuid == null ? null : server.getServer().getPlayerList().getPlayer(ownerUuid);
+            return owner != null && owner.isAlive() && owner.level() == level()
+                    && distanceTo(owner) <= 16.0 && super.canContinueToUse();
         }
     }
 
