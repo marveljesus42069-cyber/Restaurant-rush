@@ -30,6 +30,7 @@ import java.util.UUID;
 public class ChatGptCompanion extends PathfinderMob {
     private UUID ownerUuid;
     private boolean following = true;
+    private boolean exploring;
     private int foodLevel = 20;
     private int foodTick;
     private boolean respawnQueued;
@@ -64,7 +65,7 @@ public class ChatGptCompanion extends PathfinderMob {
         goalSelector.addGoal(0, new FloatGoal(this));
         goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.25, true));
         goalSelector.addGoal(4, new FollowOwnerGoal());
-        goalSelector.addGoal(6, new WaterAvoidingRandomStrollGoal(this, 0.9));
+        goalSelector.addGoal(6, new ExploreGoal());
         goalSelector.addGoal(7, new LookAtPlayerGoal(this, Player.class, 12.0F));
         goalSelector.addGoal(8, new RandomLookAroundGoal(this));
         targetSelector.addGoal(0, new HurtByTargetGoal(this));
@@ -73,8 +74,10 @@ public class ChatGptCompanion extends PathfinderMob {
 
     public void setOwnerUuid(UUID owner) { ownerUuid = owner; }
     public UUID getOwnerUuid() { return ownerUuid; }
-    public void setFollowing(boolean value) { following = value; if (!value) getNavigation().stop(); }
+    public void setFollowing(boolean value) { following = value; if (value) exploring = false; if (!value) getNavigation().stop(); }
     public boolean isFollowing() { return following; }
+    public void setExploring(boolean value) { exploring = value; if (value) { following = false; getNavigation().stop(); } }
+    public boolean isExploring() { return exploring; }
 
     @Override
     public void tick() {
@@ -111,6 +114,9 @@ public class ChatGptCompanion extends PathfinderMob {
                 }
             }
         }
+        if (owner != null && owner.level() == level() && exploring && distanceTo(owner) > 14.0) {
+            getNavigation().moveTo(owner, 1.15);
+        }
         if (owner != null && owner.level() == level() && following) {
             double distance = distanceTo(owner);
             setSprinting(owner.isSprinting() || distance > 9.0);
@@ -143,6 +149,7 @@ public class ChatGptCompanion extends PathfinderMob {
         super.addAdditionalSaveData(output);
         if (ownerUuid != null) output.store("ChatGptOwner", UUIDUtil.CODEC, ownerUuid);
         output.putBoolean("ChatGptFollowing", following);
+        output.putBoolean("ChatGptExploring", exploring);
         output.putInt("ChatGptFood", foodLevel);
         output.putInt("ChatGptFoodTick", foodTick);
     }
@@ -152,8 +159,23 @@ public class ChatGptCompanion extends PathfinderMob {
         super.readAdditionalSaveData(input);
         ownerUuid = input.read("ChatGptOwner", UUIDUtil.CODEC).orElse(null);
         following = input.getBooleanOr("ChatGptFollowing", true);
+        exploring = input.getBooleanOr("ChatGptExploring", false);
         foodLevel = input.getIntOr("ChatGptFood", 20);
         foodTick = input.getIntOr("ChatGptFoodTick", 0);
+    }
+
+    private final class ExploreGoal extends WaterAvoidingRandomStrollGoal {
+        ExploreGoal() { super(ChatGptCompanion.this, 0.9); }
+        @Override public boolean canUse() {
+            if (!exploring || following || getTarget() != null || ownerUuid == null
+                    || !(level() instanceof ServerLevel server)) return false;
+            ServerPlayer owner = server.getServer().getPlayerList().getPlayer(ownerUuid);
+            return owner != null && owner.level() == level() && distanceTo(owner) <= 14.0
+                    && super.canUse();
+        }
+        @Override public boolean canContinueToUse() {
+            return exploring && !following && getTarget() == null && super.canContinueToUse();
+        }
     }
 
     private final class FollowOwnerGoal extends net.minecraft.world.entity.ai.goal.Goal {
