@@ -356,8 +356,8 @@ public final class Ht1CombatBot extends PathfinderMob {
             }
         }
         if (best == null) return;
-        EndCrystal crystal = net.minecraft.world.entity.EntityType.END_CRYSTAL.create(level());
-        if (crystal == null) return;
+        EndCrystal crystal = new EndCrystal(level(), best.getX() + 0.5,
+                best.getY() + 1.0, best.getZ() + 0.5);
         crystal.setPos(best.getX() + 0.5, best.getY() + 1.0, best.getZ() + 0.5);
         crystal.setShowBottom(false);
         if (level().addFreshEntity(crystal)) {
