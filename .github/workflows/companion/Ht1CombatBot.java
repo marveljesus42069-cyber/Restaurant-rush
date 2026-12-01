@@ -684,7 +684,12 @@ public final class Ht1CombatBot extends PathfinderMob {
 
             // Jump-reset timing: hop as a combo is about to reconnect, then sprint
             // back in. This varies the reset timing so it is not a fixed macro.
-            if (jumpResetCooldown == 0 && onGround() && distance < (mace ? 100.0 : 36.0)
+            boolean enemyMaceDropThreat = opponentProfile != null
+                    && opponentProfile.maceSightings >= 3
+                    && enemy.getMainHandItem().is(Items.MACE)
+                    && enemy.getDeltaMovement().y < -0.05;
+            if (jumpResetCooldown == 0 && onGround() && !enemyMaceDropThreat
+                    && distance < (mace ? 100.0 : 36.0)
                     && (enemy.getY() > getY() + 0.35
                     || getRandom().nextInt(mace ? 3 : 6) == 0)) {
                 jumpControl.jump();
