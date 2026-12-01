@@ -570,19 +570,23 @@ public final class RiftCombatBot extends PathfinderMob {
         aim = aim.normalize();
 
         if (nextInstaCart) {
-            // Insta Cart: commit the burning projectile first, then place the
-            // rail and TNT minecart during its flight window.
+            // Insta Cart: place a real TNT minecart on a real rail first, then
+            // immediately send a flaming arrow into the cart. Firing before
+            // the cart existed made the projectile arrive at an empty rail.
+            if (!placeTntMinecart(railPos)) return;
             var arrow = net.minecraft.world.entity.EntityTypes.ARROW.create(level(), net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
-            if (arrow == null) return;
+            if (arrow == null) {
+                level().removeBlock(railPos, false);
+                return;
+            }
             arrow.setOwner(this);
             arrow.setPos(eye.x, eye.y - 0.12, eye.z);
-            arrow.shoot(aim.x, aim.y, aim.z, 3.15F, 0.25F);
+            arrow.shoot(aim.x, aim.y, aim.z, 3.15F, 0.0F);
             arrow.igniteForSeconds(5.0F);
-            if (!level().addFreshEntity(arrow)) return;
-            cartPlacement = railPos;
-            cartTargetUuid = enemy.getUUID();
-            cartStage = 1;
-            cartDelay = 2;
+            if (!level().addFreshEntity(arrow)) {
+                level().removeBlock(railPos, false);
+                return;
+            }
             cartCooldown = 200;
             nextInstaCart = false;
             setSprinting(false);
@@ -749,14 +753,20 @@ public final class RiftCombatBot extends PathfinderMob {
                 boolean targetInRange = enemy != null && enemy.isAlive()
                         && enemy.distanceToSqr(crystal.position()) <= 49.0;
                 boolean selfSafe = distanceToSqr(crystal) >= 64.0;
-                crystal.discard();
-                if (targetInRange && selfSafe) {
-                    level().explode(this, crystal.getX(), crystal.getY(), crystal.getZ(),
-                            6.0F, Level.ExplosionInteraction.NONE);
+                if (targetInRange && selfSafe
+                        && level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+                    // Damage the actual End Crystal entity. Vanilla handles its
+                    // native crystal explosion, block damage and entity damage.
+                    crystal.hurtServer(serverLevel,
+                            level().damageSources().mobAttack(RiftCombatBot.this), 1.0F);
                     if (enemy instanceof net.minecraft.world.entity.LivingEntity) {
                         crystalSlamTarget = enemy.getUUID();
                         crystalSlamTicks = 32;
                     }
+                } else {
+                    // Do not leave an armed crystal behind when the target moved
+                    // out of range or RIFT entered its own blast radius.
+                    crystal.discard();
                 }
             }
             activeCrystalUuid = null;
