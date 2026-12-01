@@ -47,7 +47,11 @@ public class ChatGptCompanion extends PathfinderMob {
 
     public ChatGptCompanion(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
-        setPathfindingMalus(PathType.LAVA, 16.0F);
+        setPathfindingMalus(PathType.LAVA, 24.0F);
+        setPathfindingMalus(PathType.DAMAGE_FIRE, 16.0F);
+        setPathfindingMalus(PathType.DANGER_FIRE, 8.0F);
+        setPathfindingMalus(PathType.DAMAGE_OTHER, 8.0F);
+        setCanPickUpLoot(true);
         setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
         setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.COOKED_BEEF, 16));
         setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
@@ -112,20 +116,19 @@ public class ChatGptCompanion extends PathfinderMob {
         if (owner != null && owner.level() == level()) {
             if (++decisionCooldown >= 10) {
                 decisionCooldown = 0;
-                Monster threat = level().getEntitiesOfClass(Monster.class, getBoundingBox().inflate(16.0),
-                        mob -> mob.isAlive() && mob.getTarget() == owner).stream().findFirst().orElse(null);
-                if (threat != null && getTarget() != threat) {
-                    setTarget(threat);
-                    retreatTicks = 0;
-                }
-                if (getHealth() <= getMaxHealth() * 0.25F && threat == null) {
-                    retreatTicks = 60;
+                Monster threat = level().getEntitiesOfClass(Monster.class, getBoundingBox().inflate(20.0),
+                        mob -> mob.isAlive() && (mob.getTarget() == owner || mob.getTarget() == this))
+                        .stream().min(java.util.Comparator.comparingDouble(m -> m.distanceToSqr(owner))).orElse(null);
+                if (getHealth() <= getMaxHealth() * 0.30F) {
+                    retreatTicks = Math.max(retreatTicks, 60);
                     setTarget(null);
-                    getNavigation().moveTo(owner, 1.35);
+                    getNavigation().moveTo(owner, 1.45);
                 } else if (retreatTicks > 0) {
                     retreatTicks--;
                     setTarget(null);
-                    getNavigation().moveTo(owner, 1.25);
+                    getNavigation().moveTo(owner, 1.3);
+                } else if (threat != null) {
+                    setTarget(threat);
                 }
             }
         }
@@ -144,12 +147,32 @@ public class ChatGptCompanion extends PathfinderMob {
                 }
             }
         }
-        if (isOnFire() && tickCount % 10 == 0) {
+        if ((isOnFire() || isInLava()) && tickCount % 10 == 0) {
             setTarget(null);
-            if (owner != null && owner.level() == level()) getNavigation().moveTo(owner, 1.5);
+            retreatTicks = Math.max(retreatTicks, 40);
+            BlockPos water = findNearbyWater();
+            if (water != null) getNavigation().moveTo(water.getX() + 0.5, water.getY(), water.getZ() + 0.5, 1.6);
+            else if (owner != null && owner.level() == level() && !isInLava()) getNavigation().moveTo(owner, 1.5);
         }
     }
 
+
+    private BlockPos findNearbyWater() {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        BlockPos origin = blockPosition();
+        for (int dx = -8; dx <= 8; dx++) for (int dy = -4; dy <= 4; dy++) for (int dz = -8; dz <= 8; dz++) {
+            BlockPos pos = origin.offset(dx, dy, dz);
+            if (level().getBlockState(pos).getFluidState().is(net.minecraft.tags.FluidTags.WATER)) {
+                double distance = pos.distToCenterSqr(position());
+                if (distance < bestDistance && level().getBlockState(pos.above()).isAir()) {
+                    best = pos;
+                    bestDistance = distance;
+                }
+            }
+        }
+        return best;
+    }
 
     private void eatOwnerFood(ServerPlayer owner) {
         if (owner == null || owner.level() != level()) return;
