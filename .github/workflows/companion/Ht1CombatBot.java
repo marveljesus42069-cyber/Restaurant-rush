@@ -174,7 +174,7 @@ public final class Ht1CombatBot extends PathfinderMob {
             Vec3 closest = relative.add(velocity.scale(time));
             // A pearl that is about to hit HT1 is intercepted before it can teleport
             // its thrower behind the bot. Other projectiles are dodged normally.
-            if (projectile instanceof net.minecraft.world.entity.projectile.ThrownEnderpearl
+            if (projectile.getType().toString().toLowerCase(java.util.Locale.ROOT).contains("ender_pearl")
                     && relative.lengthSqr() < 3.0 && closest.lengthSqr() < 1.0) {
                 projectile.discard();
                 continue;
