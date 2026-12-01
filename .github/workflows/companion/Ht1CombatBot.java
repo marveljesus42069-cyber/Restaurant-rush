@@ -232,12 +232,16 @@ public final class Ht1CombatBot extends PathfinderMob {
                 || distanceSqr < 16.0 || distanceSqr > 144.0 || !hasLineOfSight(enemy)
                 || isUsingItem() || isPassenger()) return false;
         lookControl.setLookAt(enemy, 40.0F, 40.0F);
-        net.minecraft.world.entity.projectile.windcharge.WindCharge charge =
-                new net.minecraft.world.entity.projectile.windcharge.WindCharge(
-                        level(), this, getX(), getEyeY() - 0.1, getZ());
-        charge.shoot(enemy.getX() - getX(),
-                enemy.getY(0.45) - charge.getY(),
-                enemy.getZ() - getZ(), 1.35F, 1.0F);
+        Entity charge = EntityType.WIND_CHARGE.create(level());
+        if (!(charge instanceof net.minecraft.world.entity.projectile.Projectile projectile)) {
+            if (charge != null) charge.discard();
+            return false;
+        }
+        charge.setPos(getX(), getEyeY() - 0.1, getZ());
+        projectile.setOwner(this);
+        Vec3 aim = new Vec3(enemy.getX() - getX(),
+                enemy.getY(0.45) - charge.getY(), enemy.getZ() - getZ()).normalize();
+        charge.setDeltaMovement(aim.scale(1.35));
         if (!level().addFreshEntity(charge)) {
             charge.discard();
             return false;
