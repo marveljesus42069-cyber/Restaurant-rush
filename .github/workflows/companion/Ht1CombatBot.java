@@ -89,6 +89,7 @@ public final class Ht1CombatBot extends PathfinderMob {
     private int crystalSlamTicks;
     private UUID crystalSlamTarget;
     private int spearComboCooldown;
+    private int windChargeCooldown;
     private int spearComboTicks;
     private int spearComboStage;
     private UUID spearComboTarget;
@@ -203,23 +204,48 @@ public final class Ht1CombatBot extends PathfinderMob {
     }
 
     private void manageEmergencyTotem() {
-        boolean enabled = totemLoadoutEnabled();
-        if (!enabled) {
-            if (getOffhandItem().is(Items.TOTEM_OF_UNDYING) && !shieldTemporarilyEquipped)
+        // Keep the shield equipped during ordinary exchanges. Only make one
+        // emergency swap to a totem at genuinely critical health, then restore
+        // the shield after RIFT has recovered. This avoids wasting attack time
+        // cycling the offhand every time a swing is predicted.
+        if (!totemLoadoutEnabled()) {
+            if (!isUsingItem() && !getOffhandItem().is(Items.SHIELD))
                 setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+            shieldTemporarilyEquipped = false;
             emergencyTotemPrepared = false;
             return;
         }
-        // If a totem was consumed, the empty offhand is replenished automatically.
-        // Never overwrite a shield while RIFT is actively using it to block.
-        if (getOffhandItem().isEmpty() && !isUsingItem()) {
+        if (getHealth() <= 6.0F && !getOffhandItem().is(Items.TOTEM_OF_UNDYING)
+                && !isUsingItem()) {
             setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            emergencyTotemPrepared = true;
+        } else if (getHealth() >= 11.0F && getOffhandItem().is(Items.TOTEM_OF_UNDYING)
+                && !isUsingItem()) {
+            setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
             emergencyTotemPrepared = false;
-            emergencyTotemSpent = false;
-        } else if (!shieldTemporarilyEquipped && !isUsingItem()
-                && !getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
-            setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
         }
+    }
+
+    /** Fire a real wind-charge projectile to disrupt and reposition an opponent. */
+    private boolean tryUseWindCharge(net.minecraft.world.entity.LivingEntity enemy, double distanceSqr) {
+        if (windChargeCooldown > 0 || enemy == null || !enemy.isAlive()
+                || distanceSqr < 16.0 || distanceSqr > 144.0 || !hasLineOfSight(enemy)
+                || isUsingItem() || isPassenger()) return false;
+        lookControl.setLookAt(enemy, 40.0F, 40.0F);
+        net.minecraft.world.entity.projectile.windcharge.WindCharge charge =
+                new net.minecraft.world.entity.projectile.windcharge.WindCharge(
+                        level(), this, getX(), getEyeY() - 0.1, getZ());
+        charge.shoot(enemy.getX() - getX(),
+                enemy.getY(0.45) - charge.getY(),
+                enemy.getZ() - getZ(), 1.35F, 1.0F);
+        if (!level().addFreshEntity(charge)) {
+            charge.discard();
+            return false;
+        }
+        windChargeCooldown = 55;
+        swing(InteractionHand.MAIN_HAND);
+        setSprinting(true);
+        return true;
     }
 
     private boolean hasPlayerItem(net.minecraft.world.entity.LivingEntity entity,
@@ -359,6 +385,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (anchorCooldown > 0) anchorCooldown--;
         if (crystalComboCooldown > 0) crystalComboCooldown--;
         if (pearlCooldown > 0) pearlCooldown--;
+        if (windChargeCooldown > 0) windChargeCooldown--;
         useCapturedPearl();
         tickPearlCombo();
         // A selected mode is exclusive: only auto enables every advanced combat system.
@@ -870,6 +897,11 @@ public final class Ht1CombatBot extends PathfinderMob {
             if (enemy == null || !enemy.isAlive()) { setSprinting(false); return; }
             double distance = distanceToSqr(enemy);
             if (maceSlamCooldown > 0) maceSlamCooldown--;
+            if (tryUseWindCharge(enemy, distance)) {
+                // A wind charge creates knockback/space; keep moving instead of
+                // pausing the sword combo to perform another offhand swap.
+                setSprinting(true);
+            }
             lookControl.setLookAt(enemy, 35.0F, 35.0F);
 
             boolean enemySwinging = enemy.getAttackAnim(0.0F) > 0.55F;
