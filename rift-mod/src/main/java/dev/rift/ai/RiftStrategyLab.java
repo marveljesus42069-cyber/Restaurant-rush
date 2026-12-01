@@ -151,8 +151,9 @@ public final class RiftStrategyLab {
             ModeBoard b = board(mode);
             Result winner = b.candidates.stream().filter(r -> r.fights > 0)
                     .max(Comparator.comparingDouble(Result::average)).orElse(null);
+            long completed = b.candidates.stream().filter(r -> r.fights > 0).count();
             out.append("\\n").append(mode).append(": ")
-                    .append(Math.min(b.nextCandidate, CANDIDATES_PER_MODE)).append("/50 tested");
+                    .append(completed).append("/50 candidates completed");
             if (winner != null)
                 out.append(", leader #").append(winner.genome.id() + 1)
                         .append(" (").append(winner.wins).append(" wins / ")
