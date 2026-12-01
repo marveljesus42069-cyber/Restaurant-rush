@@ -530,7 +530,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         // rail/cart, then send a normal arrow through the flame into the cart.
         Vec3 firePoint = eye.add(cartCenter.subtract(eye).scale(0.72));
         net.minecraft.core.BlockPos firePos = net.minecraft.core.BlockPos.containing(
-                firePoint.x, firePoint.y, firePoint.z);
+                firePoint.x, railPos.getY() + 1.0, firePoint.z);
         if (!level().getBlockState(firePos).isAir()
                 || !level().getBlockState(firePos.below()).isSolid()) return;
         if (!level().setBlockAndUpdate(firePos,
