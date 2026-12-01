@@ -37,7 +37,7 @@ public final class CompanionRespawns {
             if (owner == null) { p.ticks--; if (p.ticks <= 0) it.remove(); continue; }
             if (--p.ticks > 0) continue;
             ServerLevel level = (ServerLevel) owner.level();
-            var type = Mythlings.CHATGPT_COMPANION;
+            var type = CompanionMod.CHATGPT_COMPANION;
             if (type != null) {
                 var companion = type.create(level, EntitySpawnReason.COMMAND);
                 if (companion != null) {
