@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "rift",
+  "version": "1.0.0",
+  "name": "RIFT",
+  "description": "Standalone adaptive Minecraft PvP combat AI.",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.rift.RiftMod"],
+    "client": ["dev.rift.RiftClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~26.2",
+    "fabric-api": "*"
+  }
+}
