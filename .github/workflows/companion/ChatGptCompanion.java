@@ -12,6 +12,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
@@ -63,9 +64,9 @@ public class ChatGptCompanion extends PathfinderMob {
 
     public static AttributeSupplier.Builder createCompanionAttributes() {
         return PathfinderMob.createMobAttributes()
-                .add(Attributes.MAX_HEALTH, 30.0)
-                .add(Attributes.MOVEMENT_SPEED, 0.30)
-                .add(Attributes.ATTACK_DAMAGE, 5.0)
+                .add(Attributes.MAX_HEALTH, 40.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.36)
+                .add(Attributes.ATTACK_DAMAGE, 8.0)
                 .add(Attributes.FOLLOW_RANGE, 40.0)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 0.15);
     }
@@ -73,7 +74,7 @@ public class ChatGptCompanion extends PathfinderMob {
     @Override
     protected void registerGoals() {
         goalSelector.addGoal(0, new FloatGoal(this));
-        goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.25, true));
+        goalSelector.addGoal(1, new TacticalMeleeAttackGoal());
         goalSelector.addGoal(4, new FollowOwnerGoal());
         goalSelector.addGoal(4, new GuardOwnerGoal());
         goalSelector.addGoal(6, new ExploreGoal());
@@ -82,6 +83,57 @@ public class ChatGptCompanion extends PathfinderMob {
         goalSelector.addGoal(8, new RandomLookAroundGoal(this));
         targetSelector.addGoal(0, new HurtByTargetGoal(this));
         targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Monster.class, true));
+    }
+
+
+    /**
+     * Aggressive melee controller: closes distance quickly, sprints into fights,
+     * jumps to reach elevated targets, and strafes while trading hits so it is
+     * harder for enemies to land repeated attacks.
+     */
+    private final class TacticalMeleeAttackGoal extends MeleeAttackGoal {
+        private float strafeDirection = 1.0F;
+
+        TacticalMeleeAttackGoal() {
+            super(ChatGptCompanion.this, 1.45, true);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            LivingEntity enemy = getTarget();
+            if (enemy == null || !enemy.isAlive()) {
+                setSprinting(false);
+                return;
+            }
+
+            double distance = distanceToSqr(enemy);
+            lookControl.setLookAt(enemy, 30.0F, 30.0F);
+
+            // Sprint to close the gap, then use controlled movement at melee range.
+            setSprinting(distance > 3.5 && distance < 196.0);
+            if (distance > 9.0 && tickCount % 8 == 0) {
+                getNavigation().moveTo(enemy, 1.65);
+            }
+
+            // Jump when the enemy is above us or while entering a close-range fight.
+            if (onGround() && distance < 25.0
+                    && (enemy.getY() > getY() + 0.6 || (distance < 7.0 && tickCount % 16 == 0))) {
+                jumpControl.jump();
+            }
+
+            // Alternate lateral movement during the approach/trade to avoid standing still.
+            if (distance > 4.0 && distance < 36.0 && tickCount % 12 == 0) {
+                strafeDirection = -strafeDirection;
+                getMoveControl().strafe(0.75F, strafeDirection * 0.85F);
+            }
+        }
+
+        @Override
+        public void stop() {
+            super.stop();
+            setSprinting(false);
+        }
     }
 
     public void setOwnerUuid(UUID owner) { ownerUuid = owner; }
