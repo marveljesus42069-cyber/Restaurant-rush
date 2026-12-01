@@ -40,13 +40,13 @@ public final class Ht1CombatBot extends PathfinderMob {
 
     public static AttributeSupplier.Builder createAttributes() {
         return PathfinderMob.createMobAttributes()
-                .add(Attributes.MAX_HEALTH, 100.0)
-                .add(Attributes.MOVEMENT_SPEED, 0.55)
-                .add(Attributes.ATTACK_DAMAGE, 18.0)
-                .add(Attributes.ARMOR, 24.0)
-                .add(Attributes.ARMOR_TOUGHNESS, 12.0)
-                .add(Attributes.ATTACK_KNOCKBACK, 2.0)
-                .add(Attributes.FOLLOW_RANGE, 80.0)
+                .add(Attributes.MAX_HEALTH, 120.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.62)
+                .add(Attributes.ATTACK_DAMAGE, 22.0)
+                .add(Attributes.ARMOR, 28.0)
+                .add(Attributes.ARMOR_TOUGHNESS, 16.0)
+                .add(Attributes.ATTACK_KNOCKBACK, 3.0)
+                .add(Attributes.FOLLOW_RANGE, 96.0)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 1.0);
     }
 
@@ -106,13 +106,21 @@ public final class Ht1CombatBot extends PathfinderMob {
             double distance = distanceToSqr(enemy);
             lookControl.setLookAt(enemy, 35.0F, 35.0F);
 
-            boolean axe = getMainHandItem().is(Items.NETHERITE_AXE);
-            boolean mace = getMainHandItem().is(Items.MACE);
             boolean shield = enemy.isBlocking();
             if ("auto".equals(style)) {
-                ItemStack counterWeapon = shield ? new ItemStack(Items.NETHERITE_AXE) : new ItemStack(Items.NETHERITE_SWORD);
-                if (!ItemStack.isSameItem(getMainHandItem(), counterWeapon)) setItemSlot(EquipmentSlot.MAINHAND, counterWeapon);
+                // Pick a real counter instead of staying on sword forever:
+                // axe into shields, mace when the opponent is falling or above us,
+                // and sword for normal grounded exchanges.
+                boolean aerialOpening = distance < 49.0
+                        && (enemy.getDeltaMovement().y < -0.15 || enemy.getY() > getY() + 1.25);
+                ItemStack counterWeapon = shield ? new ItemStack(Items.NETHERITE_AXE)
+                        : aerialOpening ? new ItemStack(Items.MACE)
+                        : new ItemStack(Items.NETHERITE_SWORD);
+                if (!ItemStack.isSameItem(getMainHandItem(), counterWeapon))
+                    setItemSlot(EquipmentSlot.MAINHAND, counterWeapon);
             }
+            boolean axe = getMainHandItem().is(Items.NETHERITE_AXE);
+            boolean mace = getMainHandItem().is(Items.MACE);
             boolean hurt = getHealth() < getMaxHealth() * 0.4F;
 
             if (--decisionTicks <= 0) {
