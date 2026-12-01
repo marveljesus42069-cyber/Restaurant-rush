@@ -91,7 +91,8 @@ jobs:
                   CompanionRespawns.register();
                   ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
                           !(entity instanceof ChatGptCompanion companion) || companion.tryUseTotem(amount));
-                  ChatGptCommand.register();\n                  Ht1Command.register();
+                  ChatGptCommand.register();
+                  Ht1Command.register();
           """
           if "CHATGPT_COMPANION = Registry.register" not in s:
               s = s.replace(marker, marker + "\n" + registration)
