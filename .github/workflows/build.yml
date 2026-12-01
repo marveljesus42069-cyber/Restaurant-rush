@@ -1,10 +1,11 @@
-name: Build Mythlings Wings Mod
+name: Build Mythlings + ChatGPT Companion
 
 on:
   push:
     paths:
       - ".github/workflows/mythlings-mod-source-wings.zip"
       - ".github/workflows/build.yml"
+      - ".github/workflows/companion/**"
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,7 @@ jobs:
     steps:
       - name: Checkout build repository
         uses: actions/checkout@v4
-      - name: Extract the uploaded Wings source
+      - name: Extract the uploaded Mythlings source
         run: |
           test -f .github/workflows/mythlings-mod-source-wings.zip
           unzip -q .github/workflows/mythlings-mod-source-wings.zip -d source
@@ -30,21 +31,53 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.8.0"
-      - name: Patch Minecraft 26.2 API changes
+      - name: Patch Minecraft 26.2 APIs and install ChatGPT companion
         working-directory: source/mythlings-mod
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import shutil
           p = Path("src/main/java/dev/mythlings/item/TrackerItem.java")
-          s = p.read_text()
-          s = s.replace("sp.displayClientMessage(", "sp.sendSystemMessage(")
-          s = s.replace("), true);", "));")
+          s = p.read_text().replace("sp.displayClientMessage(", "sp.sendSystemMessage(").replace("), true);", "));")
           p.write_text(s)
           p = Path("src/main/java/dev/mythlings/entity/MythlingEntity.java")
-          s = p.read_text().replace("startRiding(player, true)", "startRiding(player, true, true)")
-          p.write_text(s)
+          p.write_text(p.read_text().replace("startRiding(player, true)", "startRiding(player, true, true)"))
           p = Path("src/main/java/dev/mythlings/world/AttackFx.java")
-          s = p.read_text().replace("level.random.nextInt()", "level.getRandom().nextInt()")
+          p.write_text(p.read_text().replace("level.random.nextInt()", "level.getRandom().nextInt()"))
+
+          # Add the companion classes to the existing Mythlings mod source tree.
+          for name in ("ChatGptCompanion.java", "CompanionRespawns.java"):
+              shutil.copyfile(Path("../../.github/workflows/companion") / name,
+                              Path("src/main/java/dev/mythlings/entity") / name)
+          shutil.copyfile(Path("../../.github/workflows/companion/ChatGptCommand.java"),
+                          Path("src/main/java/dev/mythlings/world/ChatGptCommand.java"))
+
+          p = Path("src/main/java/dev/mythlings/Mythlings.java")
+          s = p.read_text()
+          s = s.replace("import dev.mythlings.entity.MythlingEntity;",
+                        "import dev.mythlings.entity.MythlingEntity;\nimport dev.mythlings.entity.ChatGptCompanion;\nimport dev.mythlings.entity.CompanionRespawns;\nimport dev.mythlings.world.ChatGptCommand;")
+          s = s.replace("public static EntityType<OrbProjectile> ORB_PROJECTILE;",
+                        "public static EntityType<OrbProjectile> ORB_PROJECTILE;\n    public static EntityType<ChatGptCompanion> CHATGPT_COMPANION;")
+          marker = "        registerCreativeTab();"
+          registration = '''
+                  ResourceKey<EntityType<?>> companionKey = ResourceKey.create(Registries.ENTITY_TYPE, id("chatgpt_companion"));
+                  CHATGPT_COMPANION = Registry.register(BuiltInRegistries.ENTITY_TYPE, companionKey,
+                          EntityType.Builder.of(ChatGptCompanion::new, MobCategory.CREATURE)
+                                  .sized(0.6f, 1.8f).clientTrackingRange(10).updateInterval(2).build(companionKey));
+                  FabricDefaultAttributeRegistry.register(CHATGPT_COMPANION, ChatGptCompanion.createCompanionAttributes());
+                  CompanionRespawns.register();
+                  ChatGptCommand.register();
+          '''
+          if "CHATGPT_COMPANION = Registry.register" not in s:
+              s = s.replace(marker, marker + "\n" + registration)
+          p.write_text(s)
+
+          p = Path("src/main/java/dev/mythlings/MythlingsClient.java")
+          s = p.read_text()
+          marker = "        EntityRendererRegistry.register(Mythlings.ORB_PROJECTILE, ThrownItemRenderer::new);"
+          renderer = "        EntityRendererRegistry.register(Mythlings.CHATGPT_COMPANION, ctx -> new net.minecraft.client.renderer.entity.ZombieRenderer(ctx));"
+          if renderer not in s:
+              s = s.replace(marker, renderer + "\n" + marker)
           p.write_text(s)
           PY
       - name: Run core tests
@@ -59,10 +92,10 @@ jobs:
       - name: Build Fabric mod
         working-directory: source/mythlings-mod
         run: gradle assemble --no-daemon
-      - name: Upload Wings mod JAR
+      - name: Upload ChatGPT companion JAR
         uses: actions/upload-artifact@v4
         with:
-          name: mythlings-wings-fabric-jar
+          name: mythlings-chatgpt-companion-fabric-jar
           path: source/mythlings-mod/build/libs/*.jar
           if-no-files-found: error
           retention-days: 14
