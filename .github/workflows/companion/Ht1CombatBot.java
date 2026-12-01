@@ -66,6 +66,13 @@ public final class Ht1CombatBot extends PathfinderMob {
     private int crystalComboCooldown;
     private int crystalDetonateDelay;
     private UUID activeCrystalUuid;
+    private int equipmentRefreshCooldown;
+    private boolean helmetRefreshed;
+    private boolean chestplateRefreshed;
+    private boolean leggingsRefreshed;
+    private boolean bootsRefreshed;
+    private boolean weaponRefreshed;
+    private boolean shieldRefreshed;
     private int capturedPearlCharges;
     private int pearlCooldown;
     private int pearlComboTicks;
@@ -103,6 +110,70 @@ public final class Ht1CombatBot extends PathfinderMob {
         sword.enchant(enchantments.getOrThrow(
                 net.minecraft.world.item.enchantment.Enchantments.KNOCKBACK), 1);
         return sword;
+    }
+
+    private boolean isNearlyBroken(ItemStack stack) {
+        return stack.isDamageableItem() && stack.getMaxDamage() > 0
+                && stack.getMaxDamage() - stack.getDamageValue()
+                <= Math.max(8, stack.getMaxDamage() / 10);
+    }
+
+    /**
+     * Limited durability maintenance: RIFT can replace each core piece once
+     * when it is close to breaking. Replacements preserve his intended kit,
+     * but the one-time flags prevent endless free equipment regeneration.
+     */
+    private void maintainEquipment() {
+        if (equipmentRefreshCooldown > 0) {
+            equipmentRefreshCooldown--;
+            return;
+        }
+        ItemStack head = getItemBySlot(EquipmentSlot.HEAD);
+        if (!helmetRefreshed && head.is(Items.NETHERITE_HELMET) && isNearlyBroken(head)) {
+            setItemSlot(EquipmentSlot.HEAD, protectFour(new ItemStack(Items.NETHERITE_HELMET)));
+            helmetRefreshed = true;
+            equipmentRefreshCooldown = 40;
+            return;
+        }
+        ItemStack chest = getItemBySlot(EquipmentSlot.CHEST);
+        if (!chestplateRefreshed && chest.is(Items.NETHERITE_CHESTPLATE) && isNearlyBroken(chest)) {
+            setItemSlot(EquipmentSlot.CHEST, protectFour(new ItemStack(Items.NETHERITE_CHESTPLATE)));
+            chestplateRefreshed = true;
+            equipmentRefreshCooldown = 40;
+            return;
+        }
+        ItemStack legs = getItemBySlot(EquipmentSlot.LEGS);
+        if (!leggingsRefreshed && legs.is(Items.NETHERITE_LEGGINGS) && isNearlyBroken(legs)) {
+            setItemSlot(EquipmentSlot.LEGS, protectFour(new ItemStack(Items.NETHERITE_LEGGINGS)));
+            leggingsRefreshed = true;
+            equipmentRefreshCooldown = 40;
+            return;
+        }
+        ItemStack feet = getItemBySlot(EquipmentSlot.FEET);
+        if (!bootsRefreshed && feet.is(Items.NETHERITE_BOOTS) && isNearlyBroken(feet)) {
+            setItemSlot(EquipmentSlot.FEET, protectFour(new ItemStack(Items.NETHERITE_BOOTS)));
+            bootsRefreshed = true;
+            equipmentRefreshCooldown = 40;
+            return;
+        }
+        ItemStack weapon = getMainHandItem();
+        if (!weaponRefreshed && isNearlyBroken(weapon)) {
+            ItemStack replacement = weapon.is(Items.NETHERITE_SWORD) ? createSharpnessKnockbackSword()
+                    : weapon.is(Items.MACE) ? createBreachMace()
+                    : weapon.is(Items.NETHERITE_AXE) ? new ItemStack(Items.NETHERITE_AXE) : ItemStack.EMPTY;
+            if (!replacement.isEmpty()) {
+                setItemSlot(EquipmentSlot.MAINHAND, replacement);
+                weaponRefreshed = true;
+                equipmentRefreshCooldown = 40;
+                return;
+            }
+        }
+        ItemStack shield = getOffhandItem();
+        if (!shieldRefreshed && shield.is(Items.SHIELD) && isNearlyBroken(shield)) {
+            setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+            shieldRefreshed = true;
+            equipmentRefreshCooldown = 40;
+        }
     }
 
     private boolean hasPlayerItem(net.minecraft.world.entity.LivingEntity entity,
@@ -192,6 +263,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         super.tick();
         if (level().isClientSide() || !isAlive()) return;
         if (healCooldown > 0) healCooldown--;
+        maintainEquipment();
         if (tickCount % 2 == 0) dodgeIncomingProjectile();
         manageElytraDive();
         if (comboCooldown > 0) comboCooldown--;
@@ -1059,6 +1131,12 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (ownerUuid != null) output.store("Ht1Owner", UUIDUtil.CODEC, ownerUuid);
         output.putString("Ht1Style", style);
         output.putInt("Ht1GoldenAppleCharges", goldenAppleCharges);
+        output.putBoolean("Ht1HelmetRefreshed", helmetRefreshed);
+        output.putBoolean("Ht1ChestplateRefreshed", chestplateRefreshed);
+        output.putBoolean("Ht1LeggingsRefreshed", leggingsRefreshed);
+        output.putBoolean("Ht1BootsRefreshed", bootsRefreshed);
+        output.putBoolean("Ht1WeaponRefreshed", weaponRefreshed);
+        output.putBoolean("Ht1ShieldRefreshed", shieldRefreshed);
         if (rememberedOpponentUuid != null && rememberedOpponentProfile != null) {
             OpponentProfile p = rememberedOpponentProfile;
             output.store("Ht1RememberedOpponent", UUIDUtil.CODEC, rememberedOpponentUuid);
@@ -1117,6 +1195,12 @@ public final class Ht1CombatBot extends PathfinderMob {
         super.readAdditionalSaveData(input);
         ownerUuid = input.read("Ht1Owner", UUIDUtil.CODEC).orElse(null);
         goldenAppleCharges = input.getIntOr("Ht1GoldenAppleCharges", 2);
+        helmetRefreshed = input.getBooleanOr("Ht1HelmetRefreshed", false);
+        chestplateRefreshed = input.getBooleanOr("Ht1ChestplateRefreshed", false);
+        leggingsRefreshed = input.getBooleanOr("Ht1LeggingsRefreshed", false);
+        bootsRefreshed = input.getBooleanOr("Ht1BootsRefreshed", false);
+        weaponRefreshed = input.getBooleanOr("Ht1WeaponRefreshed", false);
+        shieldRefreshed = input.getBooleanOr("Ht1ShieldRefreshed", false);
         rememberedOpponentUuid = input.read("Ht1RememberedOpponent", UUIDUtil.CODEC).orElse(null);
         if (rememberedOpponentUuid != null) {
             OpponentProfile p = new OpponentProfile();
