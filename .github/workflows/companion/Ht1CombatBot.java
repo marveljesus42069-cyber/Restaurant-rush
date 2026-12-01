@@ -418,6 +418,10 @@ public final class Ht1CombatBot extends PathfinderMob {
         private int aerialMemoryTicks;
         private int targetJumpCount;
         private boolean previousTargetAirborne;
+        // Short-term W/S-tap recognition from the opponent's radial movement.
+        private int forwardBursts;
+        private int backwardBursts;
+        private int lastRadialDirection;
         private int crystalEvadeTicks;
         private UUID lastCountedCrystal;
         private int phase;
@@ -503,6 +507,26 @@ public final class Ht1CombatBot extends PathfinderMob {
                 }
                 opponentProfile.lastHealth = observedHealth;
             }
+            // Recognize repeated forward/backward pressure changes (W/S taps).
+            Vec3 enemyToBot = position().subtract(enemy.position());
+            Vec3 horizontalEnemyToBot = new Vec3(enemyToBot.x, 0.0, enemyToBot.z);
+            int radialDirection = 0;
+            if (horizontalEnemyToBot.lengthSqr() > 0.01) {
+                double radialVelocity = enemy.getDeltaMovement().dot(horizontalEnemyToBot.normalize());
+                if (radialVelocity > 0.065) radialDirection = 1;
+                else if (radialVelocity < -0.065) radialDirection = -1;
+            }
+            if (radialDirection != 0 && lastRadialDirection != 0
+                    && radialDirection != lastRadialDirection) {
+                if (radialDirection > 0) forwardBursts = Math.min(12, forwardBursts + 1);
+                else backwardBursts = Math.min(12, backwardBursts + 1);
+            }
+            if (radialDirection != 0) lastRadialDirection = radialDirection;
+            if (tickCount % 30 == 0) {
+                forwardBursts = Math.max(0, forwardBursts - 1);
+                backwardBursts = Math.max(0, backwardBursts - 1);
+            }
+
             // Learn lateral movement and sprint-reset habits from actual movement.
             if (opponentProfile != null) {
                 double dx = enemy.getX() - opponentProfile.lastX;
@@ -595,6 +619,18 @@ public final class Ht1CombatBot extends PathfinderMob {
                     sprintReset = Math.max(sprintReset, 1 + getRandom().nextInt(3));
             }
             if ("auto".equals(style)) {
+                // If the opponent repeatedly taps backward to escape, cut off the
+                // retreat line rather than chasing their current position.
+                if (backwardBursts >= 3 && distance > 9.0 && distance < 144.0) {
+                    Vec3 retreatMotion = enemy.getDeltaMovement();
+                    double intercept = Math.min(5.0, Math.sqrt(distance) * 0.45);
+                    getNavigation().moveTo(
+                            enemy.getX() + Math.max(-1.8, Math.min(1.8, retreatMotion.x * intercept)),
+                            enemy.getY(),
+                            enemy.getZ() + Math.max(-1.8, Math.min(1.8, retreatMotion.z * intercept)),
+                            1.65);
+                    setSprinting(true);
+                }
                 // Combine live reads with remembered habits: a target that repeatedly
                 // raises a shield can still draw the axe just after lowering it, while
                 // frequent jumpers get anticipated with the mace.
