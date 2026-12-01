@@ -419,6 +419,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         private int targetJumpCount;
         private boolean previousTargetAirborne;
         private int crystalEvadeTicks;
+        private UUID lastCountedCrystal;
         private int phase;
         private int phaseTicks;
         private int sprintReset;
@@ -732,8 +733,12 @@ public final class Ht1CombatBot extends PathfinderMob {
             Vec3 velocity = getDeltaMovement();
             setDeltaMovement(velocity.x * 0.35 + away.x * 0.38 + side.x * 0.16,
                     velocity.y, velocity.z * 0.35 + away.z * 0.38 + side.z * 0.16);
-            if (opponentProfile != null && crystal != null)
+            // Count each crystal once, not once per AI tick while it remains nearby.
+            if (opponentProfile != null && crystal != null
+                    && !crystal.getUUID().equals(lastCountedCrystal)) {
                 opponentProfile.crystalThreats = Math.min(100, opponentProfile.crystalThreats + 1);
+                lastCountedCrystal = crystal.getUUID();
+            }
             crystalEvadeTicks = 6;
             return true;
         }
