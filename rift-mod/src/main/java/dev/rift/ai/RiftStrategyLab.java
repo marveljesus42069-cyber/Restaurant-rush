@@ -17,6 +17,7 @@ import java.util.Map;
  */
 public final class RiftStrategyLab {
     public static final int CANDIDATES_PER_MODE = 50;
+    public static final int TRIALS_PER_CANDIDATE = 3;
     private static final List<String> MODES = List.of(
             "auto", "sword", "axe", "mace", "crystal", "cart", "spear");
     private static final Map<String, ModeBoard> BOARDS = new HashMap<>();
@@ -100,9 +101,8 @@ public final class RiftStrategyLab {
     public static synchronized Genome beginEncounter(String mode) {
         ModeBoard board = board(mode);
         int index = Math.min(board.nextCandidate, CANDIDATES_PER_MODE - 1);
-        if (board.nextCandidate < CANDIDATES_PER_MODE) board.nextCandidate++;
-        if (board.candidates.get(index).fights == 0) return board.candidates.get(index).genome;
-        return best(mode);
+        if (board.nextCandidate >= CANDIDATES_PER_MODE) return best(mode);
+        return board.candidates.get(index).genome;
     }
 
     /** Record only measurable match outcomes from a real Minecraft encounter. */
@@ -120,12 +120,14 @@ public final class RiftStrategyLab {
                 - Math.min(160.0, damageTaken) * 1.65
                 + Math.min(2400, ticksAlive) * 0.012;
         result.score += score;
+        if (result.fights >= TRIALS_PER_CANDIDATE && board.nextCandidate == candidateId)
+            board.nextCandidate = Math.min(CANDIDATES_PER_MODE, board.nextCandidate + 1);
     }
 
     public static synchronized Genome best(String mode) {
         ModeBoard board = board(mode);
         return board.candidates.stream()
-                .filter(r -> r.fights > 0)
+                .filter(r -> r.fights >= TRIALS_PER_CANDIDATE)
                 .max(Comparator.comparingDouble(Result::average))
                 .map(r -> r.genome)
                 .orElse(board.candidates.get(0).genome);
@@ -151,9 +153,12 @@ public final class RiftStrategyLab {
             ModeBoard b = board(mode);
             Result winner = b.candidates.stream().filter(r -> r.fights > 0)
                     .max(Comparator.comparingDouble(Result::average)).orElse(null);
-            long completed = b.candidates.stream().filter(r -> r.fights > 0).count();
+            long completed = b.candidates.stream().filter(r -> r.fights >= TRIALS_PER_CANDIDATE).count();
             out.append("\\n").append(mode).append(": ")
                     .append(completed).append("/50 candidates completed");
+            if (b.nextCandidate < CANDIDATES_PER_MODE)
+                out.append(" (candidate #").append(b.nextCandidate + 1).append(": ")
+                        .append(b.candidates.get(b.nextCandidate).fights).append("/3 trials)");
             if (winner != null)
                 out.append(", leader #").append(winner.genome.id() + 1)
                         .append(" (").append(winner.wins).append(" wins / ")
