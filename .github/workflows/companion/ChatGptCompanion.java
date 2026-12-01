@@ -64,8 +64,7 @@ public class ChatGptCompanion extends PathfinderMob {
         goalSelector.addGoal(6, new WaterAvoidingRandomStrollGoal(this, 0.9));
         goalSelector.addGoal(7, new LookAtPlayerGoal(this, Player.class, 12.0F));
         goalSelector.addGoal(8, new RandomLookAroundGoal(this));
-        targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Monster.class, true,
-                target -> target != this && !(target instanceof ChatGptCompanion)));
+        targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Monster.class, true));
     }
 
     public void setOwnerUuid(UUID owner) { ownerUuid = owner; }
@@ -84,7 +83,7 @@ public class ChatGptCompanion extends PathfinderMob {
                 food.shrink(1);
                 foodLevel = Math.min(20, foodLevel + 8);
                 heal(4.0F);
-                playSound(SoundEvents.GENERIC_EAT, 0.8F, 1.0F);
+                playSound(SoundEvents.GENERIC_EAT.value(), 0.8F, 1.0F);
             }
         }
         ServerPlayer owner = ownerUuid == null ? null : ((ServerLevel) level()).getServer().getPlayerList().getPlayer(ownerUuid);
@@ -95,7 +94,7 @@ public class ChatGptCompanion extends PathfinderMob {
                 BlockPos safe = owner.blockPosition().relative(owner.getDirection().getOpposite(), 2);
                 if (level().getBlockState(safe).isAir() && level().getBlockState(safe.above()).isAir()
                         && level().getBlockState(safe.below()).isSolid()
-                        && !level().getBlockState(safe).getFluidState().isLava()) {
+                        && !level().getBlockState(safe).is(net.minecraft.world.level.block.Blocks.LAVA)) {
                     teleportTo(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5);
                 }
             }
