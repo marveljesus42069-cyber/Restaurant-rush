@@ -43,7 +43,7 @@ public final class ChatGptCommand {
         BlockPos at = player.blockPosition().relative(player.getDirection().getOpposite(), 2);
         companion.snapTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, player.getYRot(), 0);
         companion.setOwnerUuid(player.getUUID());
-        (net.minecraft.server.level.ServerLevel) player.level().addFreshEntity(companion);
+        ((net.minecraft.server.level.ServerLevel) player.level()).addFreshEntity(companion);
         player.sendSystemMessage(Component.literal("ChatGPT joined your world! Try /chatgpt follow, /chatgpt stay or /chatgpt come."));
         return Command.SINGLE_SUCCESS;
     }
