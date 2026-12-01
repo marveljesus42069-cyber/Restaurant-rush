@@ -19,6 +19,7 @@ import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.Vec3;
 import dev.mythlings.item.ModItems;
 import dev.mythlings.item.OrbItem;
@@ -46,6 +47,8 @@ public class ChatGptCompanion extends PathfinderMob {
     private int catchCooldown;
     private int gearCooldown;
     private int glideTicks;
+    private int chatCooldown;
+    private int resourcesCollected;
 
     public ChatGptCompanion(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -222,6 +225,19 @@ public class ChatGptCompanion extends PathfinderMob {
         if (level().isClientSide() || !isAlive()) return;
         if (++foodTick >= 1200) { foodTick = 0; foodLevel = Math.max(0, foodLevel - 1); }
         ServerPlayer owner = getOwnerPlayer();
+        if (chatCooldown > 0) chatCooldown--;
+        if (owner != null && owner.level() == level() && tickCount % 20 == 0) {
+            if (getHealth() <= getMaxHealth() * 0.4F && chatCooldown == 0) {
+                tellOwner(owner, "I'm getting hurt. I need a moment to recover.");
+            }
+            if (foodLevel <= 5 && chatCooldown == 0) {
+                tellOwner(owner, "I'm getting hungry. If you have food, keep some in your inventory.");
+            }
+            if (independent && getTarget() == null && !following && !exploring && !guarding
+                    && distanceTo(owner) <= 18.0 && getNavigation().isDone()) {
+                scavengeNearbyResources(owner);
+            }
+        }
         if ((foodLevel <= 12 || getHealth() <= getMaxHealth() * 0.45F) && tickCount % 30 == 0) {
             eatOwnerFood(owner);
         }
@@ -277,6 +293,48 @@ public class ChatGptCompanion extends PathfinderMob {
         }
     }
 
+
+    private void tellOwner(ServerPlayer owner, String message) {
+        if (owner == null || chatCooldown > 0) return;
+        owner.sendSystemMessage(net.minecraft.network.chat.Component.literal("<ChatGPT> " + message));
+        chatCooldown = 400;
+    }
+
+    /**
+     * Offline scavenging: collect useful resource drops nearby and return them
+     * directly to the owner's inventory. It never mines blocks or takes items
+     * out of the owner's inventory.
+     */
+    private void scavengeNearbyResources(ServerPlayer owner) {
+        if (!(level() instanceof ServerLevel server)) return;
+        ItemEntity drop = server.getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(12.0),
+                item -> item.isAlive() && isUsefulResource(item.getItem()))
+                .stream().min(java.util.Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
+        if (drop == null) return;
+        if (distanceToSqr(drop) <= 2.25) {
+            ItemStack recovered = drop.getItem().copy();
+            if (owner.getInventory().add(recovered)) {
+                drop.discard();
+                resourcesCollected += recovered.getCount();
+                tellOwner(owner, "I picked up " + recovered.getCount() + " " +
+                        recovered.getHoverName().getString() + " for you. Total resources recovered: " + resourcesCollected + ".");
+            }
+        } else {
+            getNavigation().moveTo(drop, 1.05);
+        }
+    }
+
+    private boolean isUsefulResource(ItemStack stack) {
+        return stack.is(Items.OAK_LOG) || stack.is(Items.SPRUCE_LOG) || stack.is(Items.BIRCH_LOG)
+                || stack.is(Items.JUNGLE_LOG) || stack.is(Items.ACACIA_LOG) || stack.is(Items.DARK_OAK_LOG)
+                || stack.is(Items.MANGROVE_LOG) || stack.is(Items.CHERRY_LOG) || stack.is(Items.PALE_OAK_LOG)
+                || stack.is(Items.COBBLESTONE) || stack.is(Items.STONE) || stack.is(Items.DEEPSLATE)
+                || stack.is(Items.COAL) || stack.is(Items.RAW_IRON) || stack.is(Items.RAW_GOLD)
+                || stack.is(Items.RAW_COPPER) || stack.is(Items.IRON_INGOT) || stack.is(Items.GOLD_INGOT)
+                || stack.is(Items.COPPER_INGOT) || stack.is(Items.DIAMOND) || stack.is(Items.EMERALD)
+                || stack.is(Items.REDSTONE) || stack.is(Items.LAPIS_LAZULI) || stack.is(Items.STICK)
+                || stack.is(Items.BREAD) || stack.is(Items.COOKED_BEEF) || stack.is(Items.BAKED_POTATO);
+    }
 
     private BlockPos findNearbyWater() {
         BlockPos best = null;
@@ -483,6 +541,7 @@ public class ChatGptCompanion extends PathfinderMob {
         output.putBoolean("ChatGptIndependent", independent);
         output.putInt("ChatGptFood", foodLevel);
         output.putInt("ChatGptFoodTick", foodTick);
+        output.putInt("ChatGptResourcesCollected", resourcesCollected);
     }
 
     @Override
@@ -495,6 +554,7 @@ public class ChatGptCompanion extends PathfinderMob {
         independent = input.getBooleanOr("ChatGptIndependent", true);
         foodLevel = input.getIntOr("ChatGptFood", 20);
         foodTick = input.getIntOr("ChatGptFoodTick", 0);
+        resourcesCollected = input.getIntOr("ChatGptResourcesCollected", 0);
     }
 
     private final class GuardOwnerGoal extends net.minecraft.world.entity.ai.goal.Goal {
