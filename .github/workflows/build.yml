@@ -73,9 +73,9 @@ jobs:
           p = Path("src/main/java/dev/mythlings/Mythlings.java")
           s = p.read_text()
           s = s.replace("import dev.mythlings.entity.MythlingEntity;",
-                        "import dev.mythlings.entity.MythlingEntity;\nimport dev.mythlings.entity.ChatGptCompanion;\nimport dev.mythlings.entity.CompanionRespawns;\nimport dev.mythlings.world.ChatGptCommand;\nimport net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;")
+                        "import dev.mythlings.entity.MythlingEntity;\nimport dev.mythlings.entity.ChatGptCompanion;\nimport dev.mythlings.entity.Ht1CombatBot;\nimport dev.mythlings.entity.CompanionRespawns;\nimport dev.mythlings.world.ChatGptCommand;\nimport dev.mythlings.world.Ht1Command;\nimport net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;")
           s = s.replace("public static EntityType<OrbProjectile> ORB_PROJECTILE;",
-                        "public static EntityType<OrbProjectile> ORB_PROJECTILE;\n    public static EntityType<ChatGptCompanion> CHATGPT_COMPANION;\\n    public static EntityType<Ht1CombatBot> HT1_COMBAT_BOT;")
+                        "public static EntityType<OrbProjectile> ORB_PROJECTILE;\n    public static EntityType<ChatGptCompanion> CHATGPT_COMPANION;\n    public static EntityType<Ht1CombatBot> HT1_COMBAT_BOT;")
           marker = "        registerCreativeTab();"
           registration = """
                   ResourceKey<EntityType<?>> companionKey = ResourceKey.create(Registries.ENTITY_TYPE, id("chatgpt_companion"));
@@ -91,7 +91,7 @@ jobs:
                   CompanionRespawns.register();
                   ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
                           !(entity instanceof ChatGptCompanion companion) || companion.tryUseTotem(amount));
-                  ChatGptCommand.register();\\n                  Ht1Command.register();
+                  ChatGptCommand.register();\n                  Ht1Command.register();
           """
           if "CHATGPT_COMPANION = Registry.register" not in s:
               s = s.replace(marker, marker + "\n" + registration)
@@ -100,9 +100,9 @@ jobs:
           p = Path("src/main/java/dev/mythlings/MythlingsClient.java")
           s = p.read_text()
           s = s.replace("import dev.mythlings.client.MythlingRenderer;",
-                        "import dev.mythlings.client.MythlingRenderer;\nimport dev.mythlings.client.ChatGptCompanionRenderer;\nimport dev.mythlings.client.ChatGptCompanionModel;\nimport dev.mythlings.client.MythlingModelLayers;")
+                        "import dev.mythlings.client.MythlingRenderer;\nimport dev.mythlings.client.ChatGptCompanionRenderer;\nimport dev.mythlings.client.Ht1CombatBotRenderer;\nimport dev.mythlings.client.ChatGptCompanionModel;\nimport dev.mythlings.client.MythlingModelLayers;")
           marker = "        EntityRendererRegistry.register(Mythlings.ORB_PROJECTILE, ThrownItemRenderer::new);"
-          renderer = "        EntityRendererRegistry.register(Mythlings.CHATGPT_COMPANION, ChatGptCompanionRenderer::new);\\n        EntityRendererRegistry.register(Mythlings.HT1_COMBAT_BOT, Ht1CombatBotRenderer::new);"
+          renderer = "        EntityRendererRegistry.register(Mythlings.CHATGPT_COMPANION, ChatGptCompanionRenderer::new);\n        EntityRendererRegistry.register(Mythlings.HT1_COMBAT_BOT, Ht1CombatBotRenderer::new);"
           if "ChatGptCompanionRenderer::new" not in s:
               s = s.replace(marker, renderer + "\n" + marker)
           p.write_text(s)
