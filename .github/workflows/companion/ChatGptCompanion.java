@@ -1,20 +1,12 @@
 package dev.mythlings.entity;
 
-import dev.mythlings.Mythlings;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -25,34 +17,25 @@ import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.pathfinder.PathType;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.UUID;
 
-/**
- * ChatGPT's survival companion. Uses vanilla navigation and combat goals,
- * but has a player owner, hunger/food, equipment and a survival respawn.
- */
-public class ChatGptCompanion extends Zombie {
+public class ChatGptCompanion extends PathfinderMob {
     private UUID ownerUuid;
     private boolean following = true;
     private int foodLevel = 20;
     private int foodTick;
     private boolean respawnQueued;
 
-    public ChatGptCompanion(EntityType<? extends Zombie> type, Level level) {
+    public ChatGptCompanion(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
-        setBaby(false);
-        setCanPickUpLoot(true);
         setPathfindingMalus(PathType.LAVA, 16.0F);
-        setPathfindingMalus(PathType.DAMAGE_FIRE, 12.0F);
-        setPathfindingMalus(PathType.DANGER_FIRE, 8.0F);
-        setPathfindingMalus(PathType.DAMAGE_OTHER, 8.0F);
         setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
         setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.COOKED_BEEF, 16));
         setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
@@ -65,7 +48,7 @@ public class ChatGptCompanion extends Zombie {
     }
 
     public static AttributeSupplier.Builder createCompanionAttributes() {
-        return Zombie.createAttributes()
+        return PathfinderMob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 30.0)
                 .add(Attributes.MOVEMENT_SPEED, 0.30)
                 .add(Attributes.ATTACK_DAMAGE, 5.0)
@@ -75,18 +58,17 @@ public class ChatGptCompanion extends Zombie {
 
     @Override
     protected void registerGoals() {
-        // Deliberately do not install the normal zombie target-player goals.
         goalSelector.addGoal(0, new FloatGoal(this));
         goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.25, true));
-        goalSelector.addGoal(4, new FollowOwnerGoal(this));
+        goalSelector.addGoal(4, new FollowOwnerGoal());
         goalSelector.addGoal(6, new WaterAvoidingRandomStrollGoal(this, 0.9));
         goalSelector.addGoal(7, new LookAtPlayerGoal(this, Player.class, 12.0F));
         goalSelector.addGoal(8, new RandomLookAroundGoal(this));
-        targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Monster.class, 10, true, false,
+        targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Monster.class, true,
                 target -> target != this && !(target instanceof ChatGptCompanion)));
     }
 
-    public void setOwnerUuid(UUID owner) { this.ownerUuid = owner; }
+    public void setOwnerUuid(UUID owner) { ownerUuid = owner; }
     public UUID getOwnerUuid() { return ownerUuid; }
     public void setFollowing(boolean value) { following = value; if (!value) getNavigation().stop(); }
     public boolean isFollowing() { return following; }
@@ -95,12 +77,7 @@ public class ChatGptCompanion extends Zombie {
     public void tick() {
         super.tick();
         if (level().isClientSide() || !isAlive()) return;
-
-        if (++foodTick >= 1200) {
-            foodTick = 0;
-            foodLevel = Math.max(0, foodLevel - 1);
-        }
-        // Eat actual food from the offhand when hungry. Food restores health as well.
+        if (++foodTick >= 1200) { foodTick = 0; foodLevel = Math.max(0, foodLevel - 1); }
         if (foodLevel <= 12 && tickCount % 30 == 0) {
             ItemStack food = getOffhandItem();
             if (food.is(Items.COOKED_BEEF) || food.is(Items.BREAD) || food.is(Items.COOKED_PORKCHOP)) {
@@ -110,13 +87,11 @@ public class ChatGptCompanion extends Zombie {
                 playSound(SoundEvents.GENERIC_EAT, 0.8F, 1.0F);
             }
         }
-
         ServerPlayer owner = ownerUuid == null ? null : ((ServerLevel) level()).getServer().getPlayerList().getPlayer(ownerUuid);
         if (owner != null && owner.level() == level() && following) {
             double distance = distanceTo(owner);
             setSprinting(owner.isSprinting() || distance > 9.0);
             if (distance > 28.0 && tickCount % 40 == 0) {
-                // Catch up only when very far behind, and only at a safe, empty spot.
                 BlockPos safe = owner.blockPosition().relative(owner.getDirection().getOpposite(), 2);
                 if (level().getBlockState(safe).isAir() && level().getBlockState(safe.above()).isAir()
                         && level().getBlockState(safe.below()).isSolid()
@@ -125,15 +100,12 @@ public class ChatGptCompanion extends Zombie {
                 }
             }
         }
-
-        // If fire catches the companion, it prioritizes water rather than continuing to fight.
         if (isOnFire() && tickCount % 10 == 0) setTarget(null);
     }
 
     @Override
     public void die(DamageSource source) {
-        boolean shouldRespawn = !respawnQueued && ownerUuid != null && !level().isClientSide;
-        if (shouldRespawn) {
+        if (!respawnQueued && ownerUuid != null && !level().isClientSide()) {
             respawnQueued = true;
             CompanionRespawns.queue(ownerUuid, level().dimension(), position());
         }
@@ -160,7 +132,7 @@ public class ChatGptCompanion extends Zombie {
 
     private final class FollowOwnerGoal extends net.minecraft.world.entity.ai.goal.Goal {
         private ServerPlayer owner;
-        FollowOwnerGoal(Mob mob) { setFlags(java.util.EnumSet.of(Flag.MOVE)); }
+        FollowOwnerGoal() { setFlags(java.util.EnumSet.of(Flag.MOVE)); }
         @Override public boolean canUse() {
             if (!following || ownerUuid == null || getTarget() != null || !(level() instanceof ServerLevel server)) return false;
             owner = server.getServer().getPlayerList().getPlayer(ownerUuid);
@@ -171,9 +143,7 @@ public class ChatGptCompanion extends Zombie {
                     && getTarget() == null && distanceTo(owner) > 2.5;
         }
         @Override public void tick() {
-            if (owner == null) return;
-            double d = distanceTo(owner);
-            getNavigation().moveTo(owner, owner.isSprinting() || d > 10.0 ? 1.55 : 1.15);
+            if (owner != null) getNavigation().moveTo(owner, owner.isSprinting() || distanceTo(owner) > 10.0 ? 1.55 : 1.15);
         }
         @Override public void stop() { getNavigation().stop(); owner = null; }
     }
