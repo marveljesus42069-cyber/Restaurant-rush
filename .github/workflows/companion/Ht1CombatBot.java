@@ -87,6 +87,11 @@ public final class Ht1CombatBot extends PathfinderMob {
     private net.minecraft.core.BlockPos fourthAnchor = null;
     private int crystalSlamTicks;
     private UUID crystalSlamTarget;
+    private int spearComboCooldown;
+    private int spearComboTicks;
+    private int spearComboStage;
+    private UUID spearComboTarget;
+    private boolean spearComboHitLanded;
     // The most recently observed opponent profile is mirrored into this bot's
     // entity save data, allowing learning to survive world saves/restarts.
     private UUID rememberedOpponentUuid;
@@ -166,6 +171,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (!weaponRefreshed && isNearlyBroken(weapon)) {
             ItemStack replacement = weapon.is(Items.NETHERITE_SWORD) ? createSharpnessKnockbackSword()
                     : weapon.is(Items.MACE) ? createBreachMace()
+                    : weapon.is(Items.NETHERITE_SPEAR) ? createLungeSpear()
                     : weapon.is(Items.NETHERITE_AXE) ? new ItemStack(Items.NETHERITE_AXE) : ItemStack.EMPTY;
             if (!replacement.isEmpty()) {
                 setItemSlot(EquipmentSlot.MAINHAND, replacement);
@@ -243,6 +249,17 @@ public final class Ht1CombatBot extends PathfinderMob {
         return false;
     }
 
+    private ItemStack createLungeSpear() {
+        ItemStack spear = new ItemStack(Items.NETHERITE_SPEAR);
+        var enchantments = level().registryAccess().lookupOrThrow(
+                net.minecraft.core.registries.Registries.ENCHANTMENT);
+        spear.enchant(enchantments.getOrThrow(
+                net.minecraft.world.item.enchantment.Enchantments.LUNGE), 3);
+        spear.enchant(enchantments.getOrThrow(
+                net.minecraft.world.item.enchantment.Enchantments.SHARPNESS), 5);
+        return spear;
+    }
+
     private ItemStack createBreachMace() {
         ItemStack mace = new ItemStack(Items.MACE);
         var enchantments = level().registryAccess().lookupOrThrow(
@@ -307,7 +324,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         boolean pursuitMode = enemy != null && enemy.isAlive()
                 && isSprinting() && !isInWater() && !isInLava()
                 && distanceToSqr(enemy) > 25.0 && distanceToSqr(enemy) < 225.0;
-        movement.setBaseValue(pursuitMode ? 0.68 : 0.62);
+        movement.setBaseValue(0.62);
         var attackDamage = getAttribute(Attributes.ATTACK_DAMAGE);
         if (attackDamage != null) attackDamage.setBaseValue(1.0);
     }
@@ -343,6 +360,8 @@ public final class Ht1CombatBot extends PathfinderMob {
         tickDoubleAnchor();
         tickCrystalCombo();
         tickCrystalStunSlam();
+        if (spearComboCooldown > 0) spearComboCooldown--;
+        tickSpearMaceCombo();
         // Break off combat and seek water if environmental damage catches the bot.
         if ((isOnFire() || isInLava()) && tickCount % 10 == 0) {
             setTarget(null);
@@ -594,6 +613,96 @@ public final class Ht1CombatBot extends PathfinderMob {
             setSprinting(true);
         }
         if (crystalSlamTicks == 0) crystalSlamTarget = null;
+    }
+
+    /**
+     * Spear-lunge to mace stun-slam. RIFT commits to a short horizontal burst
+     * with a Lunge III Netherite Spear, lands one spear jab, then swaps to the
+     * Breach/Wind Burst mace and converts the remaining momentum into a falling
+     * hit. The existing falling-mace hit hook applies the brief Slowness stun.
+     */
+    private void tickSpearMaceCombo() {
+        if (level().isClientSide() || isInWater() || isInLava()) return;
+        if (spearComboStage == 0) {
+            var enemy = getTarget();
+            if (!(enemy instanceof net.minecraft.world.entity.LivingEntity living)
+                    || !living.isAlive() || !onGround() || spearComboCooldown > 0
+                    || distanceToSqr(living) < 25.0 || distanceToSqr(living) > 144.0
+                    || living.isBlocking() || getRandom().nextInt(5) != 0
+                    || !level().getBlockState(blockPosition().above(2)).isAir()) return;
+            spearComboTarget = living.getUUID();
+            spearComboStage = 1;
+            spearComboTicks = 12;
+            spearComboHitLanded = false;
+            setItemSlot(EquipmentSlot.MAINHAND, createLungeSpear());
+            lookControl.setLookAt(living, 45.0F, 35.0F);
+            Vec3 delta = living.position().subtract(position());
+            Vec3 direction = new Vec3(delta.x, 0.0, delta.z);
+            if (direction.lengthSqr() < 0.01) {
+                spearComboStage = 0;
+                spearComboTarget = null;
+                return;
+            }
+            direction = direction.normalize();
+            Vec3 current = getDeltaMovement();
+            // This is the mob-side equivalent of a horizontal Lunge jab.
+            setDeltaMovement(current.x * 0.15 + direction.x * 1.05,
+                    Math.max(0.0, current.y), current.z * 0.15 + direction.z * 1.05);
+            setSprinting(true);
+            getNavigation().stop();
+            return;
+        }
+
+        spearComboTicks--;
+        net.minecraft.world.entity.Entity found = spearComboTarget == null
+                ? null : level().getEntity(spearComboTarget);
+        if (!(found instanceof net.minecraft.world.entity.LivingEntity enemy)
+                || !enemy.isAlive() || distanceToSqr(enemy) > 225.0 || spearComboTicks <= 0) {
+            spearComboStage = 0;
+            spearComboTarget = null;
+            spearComboCooldown = 75;
+            return;
+        }
+        lookControl.setLookAt(enemy, 50.0F, 40.0F);
+        if (spearComboStage == 1) {
+            Vec3 toEnemy = enemy.position().subtract(position());
+            Vec3 horizontal = new Vec3(toEnemy.x, 0.0, toEnemy.z);
+            if (horizontal.lengthSqr() > 0.01 && distanceToSqr(enemy) > 9.0) {
+                Vec3 dir = horizontal.normalize();
+                Vec3 motion = getDeltaMovement();
+                setDeltaMovement(motion.x * 0.72 + dir.x * 0.30,
+                        motion.y, motion.z * 0.72 + dir.z * 0.30);
+            }
+            if (!spearComboHitLanded && distanceToSqr(enemy) <= 12.25
+                    && level() instanceof net.minecraft.server.level.ServerLevel server) {
+                spearComboHitLanded = doHurtTarget(server, enemy);
+                if (spearComboHitLanded) {
+                    spearComboStage = 2;
+                    spearComboTicks = 24;
+                    setItemSlot(EquipmentSlot.MAINHAND, createBreachMace());
+                    Vec3 toward = enemy.position().subtract(position());
+                    Vec3 dir = new Vec3(toward.x, 0.0, toward.z);
+                    if (dir.lengthSqr() > 0.01) dir = dir.normalize();
+                    Vec3 motion = getDeltaMovement();
+                    setDeltaMovement(motion.x * 0.25 + dir.x * 0.26,
+                            0.82, motion.z * 0.25 + dir.z * 0.26);
+                    setSprinting(true);
+                }
+            }
+        } else if (spearComboStage == 2) {
+            if (getDeltaMovement().y < -0.12 && distanceToSqr(enemy) <= 20.25
+                    && level() instanceof net.minecraft.server.level.ServerLevel server) {
+                doHurtTarget(server, enemy);
+                spearComboStage = 0;
+                spearComboTarget = null;
+                spearComboCooldown = 85;
+            }
+        }
+        if (spearComboStage != 0 && spearComboTicks <= 0) {
+            spearComboStage = 0;
+            spearComboTarget = null;
+            spearComboCooldown = 85;
+        }
     }
 
     private void detonateAnchor(net.minecraft.core.BlockPos pos) {
