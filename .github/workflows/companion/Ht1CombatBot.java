@@ -944,10 +944,16 @@ public final class Ht1CombatBot extends PathfinderMob {
                     // watches for an actual placed crystal or charged anchor.
                     strafe = getRandom().nextBoolean() ? 1.0F : -1.0F;
                 }
-                if (enemyHasGapple && enemy.getHealth() < enemy.getMaxHealth() * 0.70F
+                boolean enemyEatingGoldenApple = enemy.isUsingItem()
+                        && enemy.getUseItem().is(Items.GOLDEN_APPLE);
+                if ((enemyEatingGoldenApple || (enemyHasGapple
+                        && enemy.getHealth() < enemy.getMaxHealth() * 0.70F))
                         && distance < 64.0) {
+                    // Punish the healing window: close the gap and vary the entry
+                    // angle instead of allowing a free golden-apple reset.
                     setSprinting(true);
-                    phaseTicks = Math.max(phaseTicks, 4);
+                    strafe = getRandom().nextBoolean() ? 1.0F : -1.0F;
+                    phaseTicks = Math.max(phaseTicks, 5);
                 }
                 // Opponents repeatedly swapping armor are likely changing combat sets;
                 // keep the weapon choice responsive instead of locking into a long phase.
