@@ -620,9 +620,21 @@ public final class Ht1CombatBot extends PathfinderMob {
                         : new ItemStack(Items.NETHERITE_SWORD);
                 // Against a repeatedly observed mace user, favor lateral movement and
                 // avoid jumping into their falling-attack window.
-                if (maceThreat && distance < 49.0 && enemy.getDeltaMovement().y < -0.05) {
-                    getMoveControl().strafe(-0.15F, strafe * 1.15F);
-                    if (onGround() && getRandom().nextInt(4) == 0) jumpResetCooldown = Math.max(jumpResetCooldown, 3);
+                if (maceThreat && distance < 25.0 && enemy.getDeltaMovement().y < -0.05) {
+                    // A known mace user is descending inside close range: break
+                    // the vertical trade with a fast lateral escape, not a jump.
+                    Vec3 away = position().subtract(enemy.position());
+                    away = new Vec3(away.x, 0.0, away.z);
+                    if (away.lengthSqr() < 0.001) away = new Vec3(1.0, 0.0, 0.0);
+                    away = away.normalize();
+                    double sideSign = getRandom().nextBoolean() ? 1.0 : -1.0;
+                    Vec3 side = new Vec3(-away.z * sideSign, 0.0, away.x * sideSign);
+                    Vec3 current = getDeltaMovement();
+                    setDeltaMovement(current.x * 0.25 + away.x * 0.12 + side.x * 0.48,
+                            current.y, current.z * 0.25 + away.z * 0.12 + side.z * 0.48);
+                    setSprinting(false);
+                    getNavigation().stop();
+                    return;
                 }
                 if (!ItemStack.isSameItem(getMainHandItem(), counterWeapon))
                     setItemSlot(EquipmentSlot.MAINHAND, counterWeapon.is(Items.NETHERITE_SWORD)
