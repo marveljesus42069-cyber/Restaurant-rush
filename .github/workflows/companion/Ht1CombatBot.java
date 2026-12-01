@@ -778,6 +778,37 @@ public final class Ht1CombatBot extends PathfinderMob {
             output.putDouble("Ht1OppLastZ", p.lastZ);
             output.putBoolean("Ht1OppHasPosition", p.hasPosition);
         }
+        // Keep a bounded roster so HT1 can recognize several returning opponents
+        // after a world restart, not only the most recently targeted player.
+        java.util.LinkedHashMap<UUID, OpponentProfile> savedProfiles = new java.util.LinkedHashMap<>();
+        if (rememberedOpponentUuid != null && rememberedOpponentProfile != null)
+            savedProfiles.put(rememberedOpponentUuid, rememberedOpponentProfile);
+        OPPONENT_MEMORY.forEach((id, profile) -> {
+            if (savedProfiles.size() < 12) savedProfiles.putIfAbsent(id, profile);
+        });
+        StringBuilder memory = new StringBuilder();
+        savedProfiles.forEach((id, profile) -> {
+            if (memory.length() > 0) memory.append(';');
+            memory.append(id).append(',')
+                    .append(profile.leftStrafes).append(',')
+                    .append(profile.rightStrafes).append(',')
+                    .append(profile.sprintStarts).append(',')
+                    .append(profile.sprintStops).append(',')
+                    .append(profile.weaponSwitches).append(',')
+                    .append(profile.maceSightings).append(',')
+                    .append(profile.crystalThreats).append(',')
+                    .append(profile.totemPops).append(',')
+                    .append(profile.totemHeldTicks).append(',')
+                    .append(profile.lastHealth).append(',')
+                    .append(profile.armorChanges).append(',')
+                    .append(profile.lastArmor).append(',')
+                    .append(profile.lastWeapon).append(',')
+                    .append(profile.wasSprinting).append(',')
+                    .append(profile.lastX).append(',')
+                    .append(profile.lastZ).append(',')
+                    .append(profile.hasPosition);
+        });
+        output.putString("Ht1OpponentMemory", memory.toString());
     }
 
     @Override protected void readAdditionalSaveData(net.minecraft.world.level.storage.ValueInput input) {
@@ -806,6 +837,39 @@ public final class Ht1CombatBot extends PathfinderMob {
             p.hasPosition = input.getBooleanOr("Ht1OppHasPosition", false);
             rememberedOpponentProfile = p;
             OPPONENT_MEMORY.put(rememberedOpponentUuid, p);
+        }
+        // Load the bounded opponent roster. Older saves without this field still
+        // retain compatibility through the single-opponent fields above.
+        String encodedMemory = input.getStringOr("Ht1OpponentMemory", "");
+        if (!encodedMemory.isEmpty()) {
+            for (String record : encodedMemory.split(";")) {
+                String[] fields = record.split(",", -1);
+                if (fields.length != 18) continue;
+                try {
+                    UUID id = UUID.fromString(fields[0]);
+                    OpponentProfile p = new OpponentProfile();
+                    p.leftStrafes = Integer.parseInt(fields[1]);
+                    p.rightStrafes = Integer.parseInt(fields[2]);
+                    p.sprintStarts = Integer.parseInt(fields[3]);
+                    p.sprintStops = Integer.parseInt(fields[4]);
+                    p.weaponSwitches = Integer.parseInt(fields[5]);
+                    p.maceSightings = Integer.parseInt(fields[6]);
+                    p.crystalThreats = Integer.parseInt(fields[7]);
+                    p.totemPops = Integer.parseInt(fields[8]);
+                    p.totemHeldTicks = Integer.parseInt(fields[9]);
+                    p.lastHealth = Float.parseFloat(fields[10]);
+                    p.armorChanges = Integer.parseInt(fields[11]);
+                    p.lastArmor = Integer.parseInt(fields[12]);
+                    p.lastWeapon = fields[13];
+                    p.wasSprinting = Boolean.parseBoolean(fields[14]);
+                    p.lastX = Double.parseDouble(fields[15]);
+                    p.lastZ = Double.parseDouble(fields[16]);
+                    p.hasPosition = Boolean.parseBoolean(fields[17]);
+                    OPPONENT_MEMORY.put(id, p);
+                } catch (IllegalArgumentException ignored) {
+                    // Ignore a malformed profile without preventing the bot loading.
+                }
+            }
         }
         setStyle(input.getStringOr("Ht1Style", "auto"));
     }
