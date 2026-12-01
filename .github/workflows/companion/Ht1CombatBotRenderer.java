@@ -4,16 +4,20 @@ import dev.mythlings.entity.Ht1CombatBot;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
+import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
+import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
 import net.minecraft.resources.Identifier;
 
 public final class Ht1CombatBotRenderer extends MobRenderer<Ht1CombatBot, MythlingRenderState, ChatGptCompanionModel> {
     private static final Identifier TEXTURE = Identifier.fromNamespaceAndPath("mythlings_chatgpt_bots", "textures/entity/ht1.png");
     public Ht1CombatBotRenderer(EntityRendererProvider.Context context) {
         super(context, new ChatGptCompanionModel(context.bakeLayer(ModelLayers.PLAYER)), 0.45F);
+        addLayer(new ItemInHandLayer<>(this));
     }
     @Override public MythlingRenderState createRenderState() { return new MythlingRenderState(); }
     @Override public void extractRenderState(Ht1CombatBot entity, MythlingRenderState state, float partialTick) {
         super.extractRenderState(entity, state, partialTick);
+        ArmedEntityRenderState.extractArmedEntityRenderState(entity, state, contextItemModelResolver(), partialTick);
     }
     @Override public Identifier getTextureLocation(MythlingRenderState state) { return TEXTURE; }
 }
