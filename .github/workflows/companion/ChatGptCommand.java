@@ -83,7 +83,7 @@ public final class ChatGptCommand {
     private static List<ChatGptCompanion> owned(ServerPlayer player) {
         List<ChatGptCompanion> result = new ArrayList<>();
         UUID owner = player.getUUID();
-        for (var level : player.server.getAllLevels())
+        for (var level : player.level().getServer().getAllLevels())
             result.addAll(level.getEntities(EntityTypeTest.forClass(ChatGptCompanion.class), c -> owner.equals(c.getOwnerUuid())));
         return result;
     }
