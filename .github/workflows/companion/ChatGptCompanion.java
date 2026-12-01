@@ -114,14 +114,33 @@ public class ChatGptCompanion extends PathfinderMob {
             double distance = distanceToSqr(enemy);
             lookControl.setLookAt(enemy, 30.0F, 30.0F);
 
-            // Re-evaluate tactics at irregular intervals. The choice depends on range,
-            // health, the opponent's shield and the current weapon rather than a fixed combo.
+            boolean maceStyle = getMainHandItem().is(Items.MACE);
+            boolean axeStyle = getMainHandItem().is(Items.NETHERITE_AXE)
+                    || getMainHandItem().is(Items.DIAMOND_AXE) || getMainHandItem().is(Items.IRON_AXE);
+            boolean swordStyle = !maceStyle && !axeStyle;
+            boolean shieldEnemy = enemy.isBlocking();
+            boolean pressured = getHealth() < getMaxHealth() * 0.45F;
+
+            // Mode-inspired decisions: sword play emphasizes spacing and combo movement,
+            // axe play closes deliberately to punish shields, and mace play seeks height.
+            // Each decision lasts a different random interval so it cannot loop like a script.
             if (--nextDecision <= 0) {
-                nextDecision = 4 + getRandom().nextInt(9);
-                combatPhase = getRandom().nextInt(6);
-                if (getRandom().nextInt(5) == 0) strafeDirection = -strafeDirection;
-                movementTicks = 5 + getRandom().nextInt(12);
-                if (distance > 3.5 && distance < 196.0 && getRandom().nextInt(4) != 0) {
+                nextDecision = 5 + getRandom().nextInt(13);
+                if (maceStyle) {
+                    combatPhase = getRandom().nextInt(5) == 0 ? 2 : getRandom().nextInt(6);
+                } else if (axeStyle && shieldEnemy) {
+                    combatPhase = getRandom().nextInt(4) == 0 ? 1 : 0;
+                } else if (swordStyle) {
+                    combatPhase = getRandom().nextInt(3) + 1;
+                } else {
+                    combatPhase = getRandom().nextInt(6);
+                }
+                if (getRandom().nextInt(4) == 0) strafeDirection = -strafeDirection;
+                movementTicks = 4 + getRandom().nextInt(15);
+                if (pressured && getRandom().nextInt(3) == 0) {
+                    combatPhase = 2;
+                    sprintResetTicks = 2 + getRandom().nextInt(4);
+                } else if (distance > 3.5 && distance < 196.0 && getRandom().nextInt(4) != 0) {
                     setSprinting(true);
                     sprintResetTicks = 0;
                 } else if (getRandom().nextInt(3) == 0) {
@@ -139,8 +158,9 @@ public class ChatGptCompanion extends PathfinderMob {
                 setSprinting(true);
             }
 
-            if (distance > 9.0 && tickCount % (5 + getRandom().nextInt(5)) == 0) {
-                getNavigation().moveTo(enemy, 1.35 + getRandom().nextDouble() * 0.55);
+            if (distance > 9.0 && getRandom().nextInt(8) == 0) {
+                double chaseSpeed = axeStyle && shieldEnemy ? 1.7 : 1.3 + getRandom().nextDouble() * 0.6;
+                getNavigation().moveTo(enemy, chaseSpeed);
             }
 
             // Change between direct pressure, circling, short retreats and diagonal
@@ -148,27 +168,26 @@ public class ChatGptCompanion extends PathfinderMob {
             if (movementTicks > 0 && distance > 2.5 && distance < 64.0) {
                 movementTicks--;
                 float forward = switch (combatPhase) {
-                    case 0 -> 0.95F;
-                    case 1 -> 0.35F;
-                    case 2 -> -0.25F;
-                    case 3 -> 0.65F;
-                    case 4 -> 0.10F;
+                    case 0 -> axeStyle && shieldEnemy ? 1.0F : 0.85F;
+                    case 1 -> 0.25F;
+                    case 2 -> pressured ? -0.45F : -0.25F;
+                    case 3 -> swordStyle ? 0.55F : 0.65F;
+                    case 4 -> 0.05F;
                     default -> 0.75F;
                 };
                 float side = switch (combatPhase) {
-                    case 0 -> strafeDirection * 0.25F;
-                    case 1, 3 -> strafeDirection * 0.95F;
-                    case 2 -> -strafeDirection * 0.8F;
-                    case 4 -> strafeDirection * 1.1F;
-                    default -> -strafeDirection * 0.4F;
+                    case 0 -> strafeDirection * (axeStyle ? 0.15F : 0.35F);
+                    case 1, 3 -> strafeDirection * (swordStyle ? 1.05F : 0.85F);
+                    case 2 -> -strafeDirection * 0.9F;
+                    case 4 -> strafeDirection * 1.15F;
+                    default -> -strafeDirection * 0.45F;
                 };
                 getMoveControl().strafe(forward, side);
             }
 
             // Jump timing is randomized; mace users seek height, while other kits
             // mix grounded pressure with occasional jumps instead of bunny-hopping.
-            boolean maceStyle = getMainHandItem().is(Items.MACE);
-            if (onGround() && distance < (maceStyle ? 49.0 : 25.0)
+            if (onGround() && distance < (maceStyle ? 64.0 : 25.0)
                     && (enemy.getY() > getY() + 0.6
                     || (getRandom().nextInt(maceStyle ? 5 : 13) == 0 && distance < 16.0))) {
                 jumpControl.jump();
