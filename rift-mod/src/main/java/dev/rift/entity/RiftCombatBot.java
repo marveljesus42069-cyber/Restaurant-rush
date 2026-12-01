@@ -669,7 +669,7 @@ public final class RiftCombatBot extends PathfinderMob {
         if (level().isClientSide()) return;
         // Respawn anchors are safe respawn points in the Nether, not explosives.
         // Never start or continue an anchor burst in that dimension.
-        if (net.minecraft.world.level.block.RespawnAnchorBlock.isNether(level())) {
+        if (level().dimension() == net.minecraft.world.level.Level.NETHER) {
             if (anchorStage > 0) {
                 removeAnchor(firstAnchor);
                 removeAnchor(secondAnchor);
@@ -994,7 +994,7 @@ public final class RiftCombatBot extends PathfinderMob {
     }
 
     private void detonateAnchor(net.minecraft.core.BlockPos pos) {
-        if (pos == null || net.minecraft.world.level.block.RespawnAnchorBlock.isNether(level())) return;
+        if (pos == null || level().dimension() == net.minecraft.world.level.Level.NETHER) return;
         net.minecraft.world.level.block.state.BlockState state = level().getBlockState(pos);
         if (!state.is(net.minecraft.world.level.block.Blocks.RESPAWN_ANCHOR)
                 || state.getValue(net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE) <= 0) return;
