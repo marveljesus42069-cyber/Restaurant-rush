@@ -42,7 +42,7 @@ public final class Ht1Command {
         if (!(c.getSource().getEntity() instanceof ServerPlayer p)) return 0;
         if (!owned(p).isEmpty()) { p.sendSystemMessage(Component.literal("Your HT1 fighter is already summoned.")); return 1; }
         ServerLevel level = (ServerLevel)p.level();
-        Ht1CombatBot bot = Mythlings.HT1_COMBAT_BOT.create(level, EntitySpawnReason.COMMAND);
+        Ht1CombatBot bot = CompanionMod.HT1_COMBAT_BOT.create(level, EntitySpawnReason.COMMAND);
         if (bot == null) return 0;
         BlockPos at = p.blockPosition().relative(p.getDirection().getOpposite(), 2);
         bot.snapTo(at.getX()+0.5, at.getY(), at.getZ()+0.5, p.getYRot(), 0);
