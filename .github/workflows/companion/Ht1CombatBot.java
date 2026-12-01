@@ -1,0 +1,169 @@
+package dev.mythlings.entity;
+
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
+import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.UUID;
+
+/** Standalone HT1-inspired combat bot. It deliberately does not inherit companion survival logic. */
+public final class Ht1CombatBot extends PathfinderMob {
+    private UUID ownerUuid;
+    private String style = "auto";
+
+    public Ht1CombatBot(EntityType<? extends PathfinderMob> type, Level level) {
+        super(type, level);
+        setPersistenceRequired();
+        setCustomName(net.minecraft.network.chat.Component.literal("HT1 Fighter"));
+        setCustomNameVisible(true);
+        setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.NETHERITE_SWORD));
+        setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.NETHERITE_HELMET));
+        setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
+        setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.NETHERITE_LEGGINGS));
+        setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.NETHERITE_BOOTS));
+    }
+
+    public static AttributeSupplier.Builder createAttributes() {
+        return PathfinderMob.createMobAttributes()
+                .add(Attributes.MAX_HEALTH, 40.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.38)
+                .add(Attributes.ATTACK_DAMAGE, 9.0)
+                .add(Attributes.FOLLOW_RANGE, 48.0)
+                .add(Attributes.KNOCKBACK_RESISTANCE, 0.2);
+    }
+
+    @Override protected void registerGoals() {
+        goalSelector.addGoal(0, new FloatGoal(this));
+        goalSelector.addGoal(1, new AdaptiveFightGoal());
+        targetSelector.addGoal(0, new HurtByTargetGoal(this));
+        targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Monster.class, true));
+    }
+
+    public void setOwnerUuid(UUID id) { ownerUuid = id; }
+    public UUID getOwnerUuid() { return ownerUuid; }
+
+    public void setStyle(String requested) {
+        style = requested == null ? "auto" : requested.toLowerCase(java.util.Locale.ROOT);
+        ItemStack weapon = switch (style) {
+            case "sword" -> new ItemStack(Items.NETHERITE_SWORD);
+            case "axe" -> new ItemStack(Items.NETHERITE_AXE);
+            case "mace" -> new ItemStack(Items.MACE);
+            default -> new ItemStack(Items.NETHERITE_SWORD);
+        };
+        setItemSlot(EquipmentSlot.MAINHAND, weapon);
+    }
+
+    public String getStyle() { return style; }
+
+    @Override public void tick() {
+        super.tick();
+        if (level().isClientSide() || !isAlive()) return;
+        // Prioritize threats that are actively attacking the bot's owner.
+        if (tickCount % 8 == 0 && ownerUuid != null && level() instanceof net.minecraft.server.level.ServerLevel server) {
+            Player owner = server.getServer().getPlayerList().getPlayer(ownerUuid);
+            if (owner != null && owner.level() == level()) {
+                Monster threat = level().getEntitiesOfClass(Monster.class, getBoundingBox().inflate(24.0),
+                        mob -> mob.isAlive() && mob.getTarget() == owner)
+                        .stream().min(java.util.Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
+                if (threat != null) setTarget(threat);
+            }
+        }
+    }
+
+    private final class AdaptiveFightGoal extends MeleeAttackGoal {
+        private int decisionTicks;
+        private int phase;
+        private int phaseTicks;
+        private int sprintReset;
+        private float strafe = 1.0F;
+
+        AdaptiveFightGoal() { super(Ht1CombatBot.this, 1.5, true); }
+
+        @Override public void tick() {
+            super.tick();
+            var enemy = getTarget();
+            if (enemy == null || !enemy.isAlive()) { setSprinting(false); return; }
+            double distance = distanceToSqr(enemy);
+            lookControl.setLookAt(enemy, 35.0F, 35.0F);
+
+            boolean axe = getMainHandItem().is(Items.NETHERITE_AXE);
+            boolean mace = getMainHandItem().is(Items.MACE);
+            boolean shield = enemy.isBlocking();
+            boolean hurt = getHealth() < getMaxHealth() * 0.4F;
+
+            if (--decisionTicks <= 0) {
+                decisionTicks = 4 + getRandom().nextInt(15);
+                phaseTicks = 3 + getRandom().nextInt(18);
+                if (getRandom().nextInt(3) == 0) strafe = -strafe;
+                // Weighted, randomized phases rather than a repeating combo script.
+                if (hurt && getRandom().nextInt(3) == 0) phase = 4; // disengage briefly
+                else if (axe && shield) phase = getRandom().nextInt(3) == 0 ? 2 : 0;
+                else if (mace) phase = getRandom().nextInt(4) == 0 ? 3 : getRandom().nextInt(3);
+                else phase = getRandom().nextInt(5);
+                if (distance > 4.0 && distance < 225.0 && getRandom().nextInt(4) != 0) {
+                    setSprinting(true);
+                    sprintReset = 0;
+                } else if (getRandom().nextBoolean()) {
+                    sprintReset = 2 + getRandom().nextInt(4);
+                }
+            }
+
+            if (sprintReset > 0) { sprintReset--; setSprinting(false); }
+            else if (distance > 4.0 && distance < 225.0) setSprinting(true);
+
+            if (phaseTicks > 0 && distance > 2.0 && distance < 100.0) {
+                phaseTicks--;
+                float forward = switch (phase) {
+                    case 0 -> 1.0F;
+                    case 1 -> 0.45F;
+                    case 2 -> 0.15F;
+                    case 3 -> 0.75F;
+                    case 4 -> -0.5F;
+                    default -> 0.7F;
+                };
+                float side = switch (phase) {
+                    case 0 -> strafe * (axe && shield ? 0.1F : 0.45F);
+                    case 1, 3 -> strafe * (mace ? 0.65F : 1.0F);
+                    case 2 -> -strafe * 1.1F;
+                    case 4 -> -strafe * 0.85F;
+                    default -> strafe * 0.5F;
+                };
+                getMoveControl().strafe(forward, side);
+            }
+
+            if (onGround() && distance < (mace ? 100.0 : 30.0)
+                    && (enemy.getY() > getY() + 0.6
+                    || getRandom().nextInt(mace ? 4 : 12) == 0)) jumpControl.jump();
+            if (distance > 12.0 && getRandom().nextInt(7) == 0)
+                getNavigation().moveTo(enemy, 1.25 + getRandom().nextDouble() * 0.55);
+        }
+
+        @Override public void stop() { super.stop(); setSprinting(false); }
+    }
+
+    @Override protected void addAdditionalSaveData(net.minecraft.world.level.storage.ValueOutput output) {
+        super.addAdditionalSaveData(output);
+        if (ownerUuid != null) output.store("Ht1Owner", UUIDUtil.CODEC, ownerUuid);
+        output.putString("Ht1Style", style);
+    }
+
+    @Override protected void readAdditionalSaveData(net.minecraft.world.level.storage.ValueInput input) {
+        super.readAdditionalSaveData(input);
+        ownerUuid = input.read("Ht1Owner", UUIDUtil.CODEC).orElse(null);
+        setStyle(input.getStringOr("Ht1Style", "auto"));
+    }
+}
