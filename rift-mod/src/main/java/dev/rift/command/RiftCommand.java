@@ -4,6 +4,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import dev.rift.RiftMod;
+import dev.rift.ai.RiftStrategyLab;
 import dev.rift.entity.RiftCombatBot;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
@@ -28,6 +29,7 @@ public final class RiftCommand {
                 dispatcher.register(Commands.literal("rift")
                         .then(Commands.literal("summon").executes(RiftCommand::summon))
                         .then(Commands.literal("status").executes(RiftCommand::status))
+                        .then(Commands.literal("lab").executes(RiftCommand::lab))
                         .then(Commands.literal("dismiss").executes(RiftCommand::dismiss))
                         .then(Commands.literal("mode").then(Commands.argument("mode", StringArgumentType.word())
                                 .suggests((ctx, builder) -> suggestModes(builder))
@@ -87,6 +89,13 @@ public final class RiftCommand {
         }
         bots.forEach(b -> b.setStyle(s));
         p.sendSystemMessage(Component.literal("RIFT mode set to " + s + "."));
+        return 1;
+    }
+
+    private static int lab(CommandContext<CommandSourceStack> c) {
+        if (!(c.getSource().getEntity() instanceof ServerPlayer p)) return 0;
+        for (String line : RiftStrategyLab.report().split("\\n"))
+            p.sendSystemMessage(Component.literal(line));
         return 1;
     }
 
