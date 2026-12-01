@@ -36,8 +36,6 @@ public final class Ht1CombatBot extends PathfinderMob {
     public Ht1CombatBot(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
         setPathfindingMalus(PathType.LAVA, 24.0F);
-        setPathfindingMalus(PathType.DAMAGE_FIRE, 16.0F);
-        setPathfindingMalus(PathType.DANGER_FIRE, 8.0F);
         setPersistenceRequired();
         setCustomName(net.minecraft.network.chat.Component.literal("HT1 Fighter"));
         setCustomNameVisible(true);
