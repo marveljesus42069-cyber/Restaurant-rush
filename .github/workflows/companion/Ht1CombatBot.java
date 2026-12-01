@@ -286,7 +286,7 @@ public final class Ht1CombatBot extends PathfinderMob {
     public static AttributeSupplier.Builder createAttributes() {
         return PathfinderMob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0)
-                .add(Attributes.MOVEMENT_SPEED, 0.62)
+                .add(Attributes.MOVEMENT_SPEED, 0.10)
                 .add(Attributes.ATTACK_DAMAGE, 1.0)
                 .add(Attributes.FOLLOW_RANGE, 96.0);
     }
@@ -306,9 +306,9 @@ public final class Ht1CombatBot extends PathfinderMob {
     public void setStyle(String requested) {
         style = requested == null ? "auto" : requested.toLowerCase(java.util.Locale.ROOT);
         ItemStack weapon = switch (style) {
-            case "sword" -> createSharpnessKnockbackSword();
             case "axe" -> new ItemStack(Items.NETHERITE_AXE);
             case "mace" -> createBreachMace();
+            case "spear" -> createLungeSpear();
             default -> createSharpnessKnockbackSword();
         };
         setItemSlot(EquipmentSlot.MAINHAND, weapon);
@@ -361,11 +361,16 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (pearlCooldown > 0) pearlCooldown--;
         useCapturedPearl();
         tickPearlCombo();
-        tickDoubleAnchor();
-        tickCrystalCombo();
-        tickCrystalStunSlam();
-        if (spearComboCooldown > 0) spearComboCooldown--;
-        tickSpearMaceCombo();
+        // A selected mode is exclusive: only auto enables every advanced combat system.
+        if ("auto".equals(style) || "anchor".equals(style)) tickDoubleAnchor();
+        if ("auto".equals(style) || "crystal".equals(style)) {
+            tickCrystalCombo();
+            tickCrystalStunSlam();
+        }
+        if ("spear".equals(style) || "auto".equals(style)) {
+            if (spearComboCooldown > 0) spearComboCooldown--;
+            tickSpearMaceCombo();
+        }
         // Break off combat and seek water if environmental damage catches the bot.
         if ((isOnFire() || isInLava()) && tickCount % 10 == 0) {
             setTarget(null);
