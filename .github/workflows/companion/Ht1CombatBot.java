@@ -75,6 +75,7 @@ public final class Ht1CombatBot extends PathfinderMob {
     private boolean shieldRefreshed;
     private boolean emergencyTotemPrepared;
     private boolean emergencyTotemSpent;
+    private boolean shieldTemporarilyEquipped;
     private int capturedPearlCharges;
     private int pearlCooldown;
     private int pearlComboTicks;
@@ -189,33 +190,36 @@ public final class Ht1CombatBot extends PathfinderMob {
     }
 
     /**
-     * Equip one emergency totem once RIFT is under pressure. When it pops,
-     * restore an offhand shield so the bot can return to normal shield play.
+     * RIFT carries a totem by default in survival/adventure-style fights.
+     * Creative/spectator owners do not get an artificial totem loadout.
+     * A shield is temporarily equipped only for a predicted block window.
      */
+    private boolean totemLoadoutEnabled() {
+        if (ownerUuid != null && level() instanceof net.minecraft.server.level.ServerLevel server) {
+            Player owner = server.getServer().getPlayerList().getPlayer(ownerUuid);
+            if (owner != null && (owner.isCreative() || owner.isSpectator())) return false;
+        }
+        return true;
+    }
+
     private void manageEmergencyTotem() {
-        if (emergencyTotemPrepared && !getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
-            if (getOffhandItem().isEmpty()) setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+        boolean enabled = totemLoadoutEnabled();
+        if (!enabled) {
+            if (getOffhandItem().is(Items.TOTEM_OF_UNDYING) && !shieldTemporarilyEquipped)
+                setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
             emergencyTotemPrepared = false;
-            emergencyTotemSpent = true;
             return;
         }
-        var threat = getTarget();
-        boolean closeMaceThreat = threat != null && threat.isAlive()
-                && threat.getMainHandItem().is(Items.MACE) && distanceToSqr(threat) <= 56.25;
-        boolean closeExplosiveThreat = threat != null && threat.isAlive()
-                && distanceToSqr(threat) <= 64.0
-                && level().getEntitiesOfClass(EndCrystal.class, getBoundingBox().inflate(8.0),
-                        crystal -> crystal.isAlive()).size() > 0;
-        boolean healthTrigger = getHealth() <= getMaxHealth() * 0.60F;
-        boolean weaponThreatTrigger = closeMaceThreat && getHealth() <= getMaxHealth() * 0.75F;
-        if (emergencyTotemPrepared || emergencyTotemSpent || healing
-                || !(healthTrigger || weaponThreatTrigger || closeExplosiveThreat)
-                || threat == null || !threat.isAlive()
-                || distanceToSqr(threat) > 144.0
-                || !getOffhandItem().is(Items.SHIELD)) return;
-        if (isUsingItem() && getUsedItemHand() == InteractionHand.OFF_HAND) stopUsingItem();
-        setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
-        emergencyTotemPrepared = true;
+        // If a totem was consumed, the empty offhand is replenished automatically.
+        // Never overwrite a shield while RIFT is actively using it to block.
+        if (getOffhandItem().isEmpty() && !isUsingItem()) {
+            setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            emergencyTotemPrepared = false;
+            emergencyTotemSpent = false;
+        } else if (!shieldTemporarilyEquipped && !isUsingItem()
+                && !getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
+            setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+        }
     }
 
     private boolean hasPlayerItem(net.minecraft.world.entity.LivingEntity entity,
@@ -324,7 +328,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         boolean pursuitMode = enemy != null && enemy.isAlive()
                 && isSprinting() && !isInWater() && !isInLava()
                 && distanceToSqr(enemy) > 25.0 && distanceToSqr(enemy) < 225.0;
-        movement.setBaseValue(0.62);
+        movement.setBaseValue(0.10);
         var attackDamage = getAttribute(Attributes.ATTACK_DAMAGE);
         if (attackDamage != null) attackDamage.setBaseValue(1.0);
     }
@@ -367,7 +371,7 @@ public final class Ht1CombatBot extends PathfinderMob {
             setTarget(null);
             setSprinting(true);
             var water = findNearbyWater();
-            if (water != null) getNavigation().moveTo(water.getX() + 0.5, water.getY(), water.getZ() + 0.5, 1.6);
+            if (water != null) getNavigation().moveTo(water.getX() + 0.5, water.getY(), water.getZ() + 0.5, 1.0);
         }
         // Finish the golden-apple animation, then restore the weapon that was equipped.
         if (healing && !isUsingItem()) {
@@ -853,7 +857,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         private int noProgressWindows;
         private float exchangeHealthSnapshot = 20.0F;
 
-        AdaptiveFightGoal() { super(Ht1CombatBot.this, 1.5, true); }
+        AdaptiveFightGoal() { super(Ht1CombatBot.this, 1.0, true); }
 
         @Override public void tick() {
             super.tick();
@@ -1050,22 +1054,33 @@ public final class Ht1CombatBot extends PathfinderMob {
                 away = away.normalize();
                 Vec3 escape = position().add(away.scale(7.0));
                 setSprinting(true);
-                getNavigation().moveTo(escape.x, escape.y, escape.z, 1.45);
+                getNavigation().moveTo(escape.x, escape.y, escape.z, 1.0);
                 getMoveControl().strafe(-0.55F, strafe * 0.8F);
                 return;
             }
 
             // Raise the offhand shield briefly when a nearby opponent begins a swing.
             if (isUsingItem() && getUsedItemHand() == InteractionHand.OFF_HAND) {
-                if (--shieldBlockTicks <= 0) stopUsingItem();
-                else { setSprinting(false); return; }
+                if (--shieldBlockTicks <= 0) {
+                    stopUsingItem();
+                    if (shieldTemporarilyEquipped && totemLoadoutEnabled()) {
+                        setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+                        shieldTemporarilyEquipped = false;
+                    }
+                } else { setSprinting(false); return; }
             }
-            if (!isUsingItem() && getOffhandItem().is(Items.SHIELD)
-                    && distance < 16.0
+            boolean shouldBlock = distance < 16.0
                     && (enemySwinging || (predictedEnemySwing
                     && !enemy.getMainHandItem().is(Items.MACE))
                     || (enemyComboPressureTicks > 0 && !enemy.getMainHandItem().is(Items.MACE)
-                    && ticksSinceEnemySwing >= enemySwingInterval - 1))) {
+                    && ticksSinceEnemySwing >= enemySwingInterval - 1));
+            if (!isUsingItem() && shouldBlock
+                    && (getOffhandItem().is(Items.SHIELD)
+                    || (totemLoadoutEnabled() && getOffhandItem().is(Items.TOTEM_OF_UNDYING)))) {
+                if (getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
+                    setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+                    shieldTemporarilyEquipped = true;
+                }
                 shieldBlockTicks = predictedEnemySwing ? 4 : 5 + getRandom().nextInt(4);
                 startUsingItem(InteractionHand.OFF_HAND);
                 setSprinting(false);
