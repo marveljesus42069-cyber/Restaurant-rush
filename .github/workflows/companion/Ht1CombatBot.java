@@ -704,8 +704,16 @@ public final class Ht1CombatBot extends PathfinderMob {
                 else if (comboStage == 1) getMoveControl().strafe(0.35F, strafe);
                 else getMoveControl().strafe(1.0F, -strafe * 0.55F);
             }
-            if (distance > 12.0 && getRandom().nextInt(7) == 0)
-                getNavigation().moveTo(enemy, 1.25 + getRandom().nextDouble() * 0.55);
+            if (distance > 12.0 && getRandom().nextInt(7) == 0) {
+                // Lead a moving target slightly so pursuit cuts off its path
+                // instead of repeatedly aiming at the position it just left.
+                Vec3 targetMotion = enemy.getDeltaMovement();
+                double leadTicks = Math.min(6.0, Math.sqrt(distance) * 0.35);
+                double leadX = Math.max(-1.5, Math.min(1.5, targetMotion.x * leadTicks));
+                double leadZ = Math.max(-1.5, Math.min(1.5, targetMotion.z * leadTicks));
+                getNavigation().moveTo(enemy.getX() + leadX, enemy.getY(),
+                        enemy.getZ() + leadZ, 1.25 + getRandom().nextDouble() * 0.55);
+            }
         }
 
         private boolean evadeExplosiveThreats() {
