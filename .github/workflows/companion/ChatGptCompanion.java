@@ -43,6 +43,7 @@ public class ChatGptCompanion extends PathfinderMob {
     private int retreatTicks;
     private int catchCooldown;
     private int gearCooldown;
+    private int glideTicks;
 
     public ChatGptCompanion(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -98,16 +99,11 @@ public class ChatGptCompanion extends PathfinderMob {
         super.tick();
         if (level().isClientSide() || !isAlive()) return;
         if (++foodTick >= 1200) { foodTick = 0; foodLevel = Math.max(0, foodLevel - 1); }
-        if ((foodLevel <= 12 || getHealth() <= getMaxHealth() * 0.45F) && tickCount % 30 == 0) {
-            ItemStack food = getOffhandItem();
-            if (food.is(Items.COOKED_BEEF) || food.is(Items.BREAD) || food.is(Items.COOKED_PORKCHOP)) {
-                food.shrink(1);
-                foodLevel = Math.min(20, foodLevel + 8);
-                heal(4.0F);
-                playSound(SoundEvents.GENERIC_EAT.value(), 0.8F, 1.0F);
-            }
-        }
         ServerPlayer owner = getOwnerPlayer();
+        if ((foodLevel <= 12 || getHealth() <= getMaxHealth() * 0.45F) && tickCount % 30 == 0) {
+            eatOwnerFood(owner);
+        }
+        tickMythliteGlide();
         if (owner != null && owner.level() == level()) {
             if (++gearCooldown >= 40) { gearCooldown = 0; upgradeEquipment(owner); }
             if (catchCooldown > 0) catchCooldown--;
@@ -154,6 +150,46 @@ public class ChatGptCompanion extends PathfinderMob {
         }
     }
 
+
+    private void eatOwnerFood(ServerPlayer owner) {
+        if (owner == null || owner.level() != level()) return;
+        for (int i = 0; i < owner.getInventory().getContainerSize(); i++) {
+            ItemStack stack = owner.getInventory().getItem(i);
+            if (stack.is(Items.COOKED_BEEF) || stack.is(Items.BREAD) || stack.is(Items.COOKED_PORKCHOP)
+                    || stack.is(Items.COOKED_MUTTON) || stack.is(Items.COOKED_CHICKEN) || stack.is(Items.BAKED_POTATO)) {
+                owner.getInventory().removeItem(i, 1);
+                foodLevel = Math.min(20, foodLevel + 8);
+                heal(4.0F);
+                playSound(SoundEvents.GENERIC_EAT.value(), 0.8F, 1.0F);
+                return;
+            }
+        }
+    }
+
+    private void tickMythliteGlide() {
+        if (onGround() || isInWater() || isInLava() || !getItemBySlot(EquipmentSlot.CHEST).is(MythliteGear.WINGS)
+                || getDeltaMovement().y >= -0.02) {
+            glideTicks = 0;
+            return;
+        }
+        Vec3 motion = getDeltaMovement();
+        double horizontal = Math.sqrt(motion.x * motion.x + motion.z * motion.z);
+        double boost = horizontal < 0.35 ? 1.08 : 1.025;
+        setDeltaMovement(motion.x * boost, Math.max(motion.y, -0.12), motion.z * boost);
+        fallDistance = 0.0F;
+        glideTicks++;
+    }
+
+    public boolean tryUseTotem(float incomingDamage) {
+        ItemStack totem = getOffhandItem();
+        if (!totem.is(Items.TOTEM_OF_UNDYING) || incomingDamage < getHealth()) return true;
+        totem.shrink(1);
+        setHealth(Math.max(1.0F, getMaxHealth() * 0.25F));
+        setTarget(null);
+        retreatTicks = 80;
+        playSound(SoundEvents.TOTEM_USE.value(), 1.0F, 1.0F);
+        return false;
+    }
 
     private void upgradeEquipment(ServerPlayer owner) {
         equipUpgrade(owner, EquipmentSlot.HEAD, MythliteGear.HELMET);
