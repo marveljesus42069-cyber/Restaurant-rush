@@ -47,12 +47,23 @@ public final class Ht1Command {
         if (!(c.getSource().getEntity() instanceof ServerPlayer p)) return 0;
         if (!owned(p).isEmpty()) { p.sendSystemMessage(Component.literal("Your HT1 fighter is already summoned.")); return 1; }
         ServerLevel level = (ServerLevel)p.level();
+        if (CompanionMod.HT1_COMBAT_BOT == null) {
+            p.sendSystemMessage(Component.literal("HT1 could not spawn: its entity was not registered. Check that the Bots add-on is installed and loaded."));
+            return 0;
+        }
         Ht1CombatBot bot = CompanionMod.HT1_COMBAT_BOT.create(level, EntitySpawnReason.COMMAND);
-        if (bot == null) return 0;
+        if (bot == null) {
+            p.sendSystemMessage(Component.literal("HT1 could not be created. Check latest.log for the entity creation error."));
+            return 0;
+        }
         BlockPos at = p.blockPosition().relative(p.getDirection().getOpposite(), 2);
         bot.snapTo(at.getX()+0.5, at.getY(), at.getZ()+0.5, p.getYRot(), 0);
         bot.setOwnerUuid(p.getUUID());
-        level.addFreshEntity(bot);
+        if (!level.addFreshEntity(bot)) {
+            bot.discard();
+            p.sendSystemMessage(Component.literal("HT1 spawn was rejected by the world. Move to open ground and try /ht1 summon again."));
+            return 0;
+        }
         p.sendSystemMessage(Component.literal("HT1 Fighter summoned. It is separate from ChatGPT. Use /ht1 mode auto, sword, axe, mace, crystal, anchor or spear."));
         return Command.SINGLE_SUCCESS;
     }
