@@ -380,6 +380,13 @@ public final class Ht1CombatBot extends PathfinderMob {
 
     private final class AdaptiveFightGoal extends MeleeAttackGoal {
         private int decisionTicks;
+        // Short-lived opponent model: remember repeated shield and jump habits
+        // for the current target, then let the weapon selector counter those habits.
+        private UUID observedTarget;
+        private int shieldMemoryTicks;
+        private int aerialMemoryTicks;
+        private int targetJumpCount;
+        private boolean previousTargetAirborne;
         private int phase;
         private int phaseTicks;
         private int sprintReset;
@@ -393,6 +400,26 @@ public final class Ht1CombatBot extends PathfinderMob {
             if (enemy == null || !enemy.isAlive()) { setSprinting(false); return; }
             double distance = distanceToSqr(enemy);
             lookControl.setLookAt(enemy, 35.0F, 35.0F);
+
+            // Learn the current opponent's repeated habits instead of reacting only
+            // to a single frame. The model resets when HT1 changes targets.
+            UUID targetId = enemy.getUUID();
+            if (!targetId.equals(observedTarget)) {
+                observedTarget = targetId;
+                shieldMemoryTicks = 0;
+                aerialMemoryTicks = 0;
+                targetJumpCount = 0;
+                previousTargetAirborne = false;
+            }
+            if (enemy.isBlocking()) shieldMemoryTicks = Math.min(60, shieldMemoryTicks + 3);
+            else shieldMemoryTicks = Math.max(0, shieldMemoryTicks - 1);
+            boolean targetAirborne = !enemy.onGround();
+            if (targetAirborne && !previousTargetAirborne) {
+                targetJumpCount = Math.min(12, targetJumpCount + 1);
+                aerialMemoryTicks = Math.min(50, aerialMemoryTicks + 8);
+            }
+            previousTargetAirborne = targetAirborne;
+            if (aerialMemoryTicks > 0) aerialMemoryTicks--;
 
             // Do not cancel a golden-apple use to attack.
             if (healing) { setSprinting(false); getNavigation().stop(); return; }
@@ -412,16 +439,16 @@ public final class Ht1CombatBot extends PathfinderMob {
 
             boolean shield = enemy.isBlocking();
             if ("auto".equals(style)) {
-                // Pick a real counter instead of staying on sword forever:
-                // axe into shields, mace when the opponent is falling or above us,
-                // and sword for normal grounded exchanges.
+                // Combine live reads with remembered habits: a target that repeatedly
+                // raises a shield can still draw the axe just after lowering it, while
+                // frequent jumpers get anticipated with the mace.
+                boolean shieldHabit = shield || shieldMemoryTicks >= 12;
                 boolean aerialOpening = distance < 64.0
                         && (enemy.getDeltaMovement().y < -0.15 || enemy.getY() > getY() + 1.25);
+                boolean jumpHabit = aerialMemoryTicks >= 8 || (targetJumpCount >= 3 && targetAirborne);
                 boolean armoredTarget = enemy.getArmorValue() >= 15;
-                // Axe breaks shield pressure; mace/Breach-style pressure is selected
-                // against heavy armor or an airborne target; sword remains the neutral combo.
-                ItemStack counterWeapon = shield ? new ItemStack(Items.NETHERITE_AXE)
-                        : (aerialOpening || armoredTarget) ? new ItemStack(Items.MACE)
+                ItemStack counterWeapon = shieldHabit ? new ItemStack(Items.NETHERITE_AXE)
+                        : (aerialOpening || jumpHabit || armoredTarget) ? new ItemStack(Items.MACE)
                         : new ItemStack(Items.NETHERITE_SWORD);
                 if (!ItemStack.isSameItem(getMainHandItem(), counterWeapon))
                     setItemSlot(EquipmentSlot.MAINHAND, counterWeapon.is(Items.NETHERITE_SWORD)
