@@ -55,8 +55,8 @@ public final class RiftCombatBot extends PathfinderMob {
 
     private UUID ownerUuid;
     private String style = "auto";
-    private RiftStrategyLab.Genome strategyGenome = RiftStrategyLab.beginEncounter("auto");
-    private RiftStrategyLab.Genome activeGenome = strategyGenome;
+    private RiftStrategyLab.Genome strategyGenome;
+    private RiftStrategyLab.Genome activeGenome;
     private UUID strategyTargetUuid;
     private float strategyLastEnemyHealth;
     private float strategyLastOwnHealth = 20.0F;
@@ -335,8 +335,8 @@ public final class RiftCombatBot extends PathfinderMob {
         finishStrategyTrial(false);
         style = requested == null ? "auto" : requested.toLowerCase(java.util.Locale.ROOT);
         strategyTargetUuid = null;
-        strategyGenome = RiftStrategyLab.beginEncounter(style);
-        activeGenome = strategyGenome;
+        strategyGenome = null;
+        activeGenome = null;
         ItemStack weapon = switch (style) {
             case "axe" -> new ItemStack(Items.NETHERITE_AXE);
             case "mace" -> createBreachMace();
@@ -384,6 +384,7 @@ public final class RiftCombatBot extends PathfinderMob {
         RiftStrategyLab.record(style, strategyGenome.id(), strategyDamageDealt,
                 strategyDamageTaken, strategyTicks, won);
         strategyTargetUuid = null;
+        strategyGenome = null;
         strategyTicks = 0;
     }
 
