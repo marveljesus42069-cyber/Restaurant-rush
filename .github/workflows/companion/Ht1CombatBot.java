@@ -39,6 +39,8 @@ public final class Ht1CombatBot extends PathfinderMob {
     private int anchorCooldown;
     private int capturedPearlCharges;
     private int pearlCooldown;
+    private int pearlComboTicks;
+    private float pearlComboDirection = 1.0F;
     private int anchorStage;
     private int anchorDelay;
     private net.minecraft.core.BlockPos firstAnchor = null;
@@ -122,6 +124,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (anchorCooldown > 0) anchorCooldown--;
         if (pearlCooldown > 0) pearlCooldown--;
         useCapturedPearl();
+        tickPearlCombo();
         tickDoubleAnchor();
         // Break off combat and seek water if environmental damage catches the bot.
         if ((isOnFire() || isInLava()) && tickCount % 10 == 0) {
@@ -328,9 +331,35 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (randomTeleport(behind.x, enemy.getY(), behind.z, true)) {
             capturedPearlCharges--;
             pearlCooldown = 100;
+            pearlComboTicks = 10;
+            pearlComboDirection = getRandom().nextBoolean() ? 1.0F : -1.0F;
             playSound(SoundEvents.ENDERMAN_TELEPORT, 1.0F, 1.0F);
             setSprinting(true);
         }
+    }
+
+    /**
+     * Follow a successful pearl reposition with a short, adaptive re-entry:
+     * close distance while alternating the approach angle so the first sword
+     * exchange is not a predictable straight-line rush. Normal attack timing
+     * and damage remain controlled by Minecraft's combat system.
+     */
+    private void tickPearlCombo() {
+        var enemy = getTarget();
+        if (pearlComboTicks <= 0 || enemy == null || !enemy.isAlive()) return;
+        pearlComboTicks--;
+        Vec3 toEnemy = enemy.position().subtract(position());
+        Vec3 horizontal = new Vec3(toEnemy.x, 0.0, toEnemy.z);
+        if (horizontal.lengthSqr() < 0.01) return;
+        Vec3 forward = horizontal.normalize();
+        Vec3 lateral = new Vec3(-forward.z, 0.0, forward.x).scale(pearlComboDirection);
+        double speed = pearlComboTicks > 5 ? 0.30 : 0.18;
+        Vec3 current = getDeltaMovement();
+        setDeltaMovement(current.x * 0.35 + forward.x * speed + lateral.x * 0.10,
+                current.y, current.z * 0.35 + forward.z * speed + lateral.z * 0.10);
+        setSprinting(true);
+        lookControl.setLookAt(enemy, 40.0F, 30.0F);
+        if (pearlComboTicks == 5) pearlComboDirection = -pearlComboDirection;
     }
 
     /** Find a nearby water block to extinguish fire damage. */
