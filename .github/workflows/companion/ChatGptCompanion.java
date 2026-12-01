@@ -20,6 +20,7 @@ import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.Vec3;
 import dev.mythlings.item.ModItems;
 import dev.mythlings.item.OrbItem;
@@ -226,6 +227,7 @@ public class ChatGptCompanion extends PathfinderMob {
         super.tick();
         if (level().isClientSide() || !isAlive()) return;
         if (++foodTick >= 1200) { foodTick = 0; foodLevel = Math.max(0, foodLevel - 1); }
+        if (tickCount % 2 == 0) dodgeIncomingProjectile();
         ServerPlayer owner = getOwnerPlayer();
         if (chatCooldown > 0) chatCooldown--;
         if (owner != null && owner.level() == level() && tickCount % 20 == 0) {
@@ -241,7 +243,7 @@ public class ChatGptCompanion extends PathfinderMob {
             }
         }
         if ((foodLevel <= 12 || getHealth() <= getMaxHealth() * 0.45F) && tickCount % 30 == 0) {
-            eatOwnerFood(owner);
+            eatNearbyFood();
         }
         tickMythliteGlide();
         if (owner != null && owner.level() == level()) {
@@ -360,20 +362,51 @@ public class ChatGptCompanion extends PathfinderMob {
         return best;
     }
 
-    private void eatOwnerFood(ServerPlayer owner) {
-        if (owner == null || owner.level() != level()) return;
-        for (int i = 0; i < owner.getInventory().getContainerSize(); i++) {
-            ItemStack stack = owner.getInventory().getItem(i);
-            if (stack.is(Items.COOKED_BEEF) || stack.is(Items.BREAD) || stack.is(Items.COOKED_PORKCHOP)
-                    || stack.is(Items.COOKED_MUTTON) || stack.is(Items.COOKED_CHICKEN) || stack.is(Items.BAKED_POTATO)
-                    || stack.is(Items.COOKED_COD) || stack.is(Items.COOKED_SALMON)
-                    || stack.is(Items.COOKED_RABBIT) || stack.is(Items.GOLDEN_CARROT)
-                    || stack.is(Items.GOLDEN_APPLE) || stack.is(Items.APPLE) || stack.is(Items.CARROT)
-                    || stack.is(Items.POTATO)) {
-                owner.getInventory().removeItem(i, 1);
-                foodLevel = Math.min(20, foodLevel + 8);
-                heal(4.0F);
-                playSound(SoundEvents.GENERIC_EAT.value(), 0.8F, 1.0F);
+    /** The companion can feed itself from dropped food without taking the owner's supplies. */
+    private void eatNearbyFood() {
+        if (foodLevel > 12 || !(level() instanceof ServerLevel server)) return;
+        ItemEntity food = server.getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(10.0),
+                item -> item.isAlive() && isFoodItem(item.getItem()))
+                .stream().min(java.util.Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
+        if (food == null) return;
+        if (distanceToSqr(food) <= 2.25) {
+            ItemStack stack = food.getItem();
+            stack.shrink(1);
+            if (stack.isEmpty()) food.discard();
+            foodLevel = Math.min(20, foodLevel + 8);
+            heal(4.0F);
+            playSound(SoundEvents.GENERIC_EAT.value(), 0.8F, 1.0F);
+        } else {
+            getNavigation().moveTo(food, 1.1);
+        }
+    }
+
+    private boolean isFoodItem(ItemStack stack) {
+        return stack.is(Items.COOKED_BEEF) || stack.is(Items.BREAD)
+                || stack.is(Items.COOKED_PORKCHOP) || stack.is(Items.COOKED_MUTTON)
+                || stack.is(Items.COOKED_CHICKEN) || stack.is(Items.BAKED_POTATO)
+                || stack.is(Items.COOKED_COD) || stack.is(Items.COOKED_SALMON)
+                || stack.is(Items.COOKED_RABBIT) || stack.is(Items.GOLDEN_CARROT)
+                || stack.is(Items.GOLDEN_APPLE) || stack.is(Items.APPLE)
+                || stack.is(Items.CARROT) || stack.is(Items.POTATO);
+    }
+
+    /** Dodge an arrow or other moving projectile when its predicted path is dangerous. */
+    private void dodgeIncomingProjectile() {
+        var incoming = level().getEntitiesOfClass(Projectile.class, getBoundingBox().inflate(8.0),
+                projectile -> projectile.isAlive() && projectile.getOwner() != this
+                        && projectile.getDeltaMovement().lengthSqr() > 0.04);
+        for (Projectile projectile : incoming) {
+            Vec3 relative = projectile.position().subtract(position());
+            Vec3 velocity = projectile.getDeltaMovement();
+            double time = Math.max(0.0, Math.min(1.25,
+                    -relative.dot(velocity) / velocity.lengthSqr()));
+            Vec3 closest = relative.add(velocity.scale(time));
+            if (relative.lengthSqr() < 64.0 && closest.lengthSqr() < 2.25) {
+                double cross = relative.x * velocity.z - relative.z * velocity.x;
+                float side = cross >= 0.0 ? -1.0F : 1.0F;
+                getMoveControl().strafe(-0.2F, side * 1.1F);
+                if (onGround()) jumpControl.jump();
                 return;
             }
         }
