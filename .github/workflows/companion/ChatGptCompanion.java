@@ -511,7 +511,7 @@ public class ChatGptCompanion extends PathfinderMob {
             ItemStack stack = owner.getInventory().getItem(i);
             if (!(stack.getItem() instanceof OrbItem)) continue;
             ItemStack orbStack = owner.getInventory().removeItem(i, 1);
-            OrbProjectile projectile = new OrbProjectile(server, this, orbStack);
+            OrbProjectile projectile = new OrbProjectile(server, owner, orbStack);
             projectile.setPos(getX(), getY() + getBbHeight() * 0.65, getZ());
             Vec3 aim = new Vec3(wild.getX() - getX(), wild.getY() + wild.getBbHeight() * 0.45 - (getY() + getBbHeight() * 0.65),
                     wild.getZ() - getZ()).normalize();
