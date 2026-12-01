@@ -208,6 +208,13 @@ public final class Ht1CombatBot extends PathfinderMob {
         // emergency swap to a totem at genuinely critical health, then restore
         // the shield after RIFT has recovered. This avoids wasting attack time
         // cycling the offhand every time a swing is predicted.
+        if ("crystal".equals(style)) {
+            if (!getOffhandItem().is(Items.TOTEM_OF_UNDYING) && !isUsingItem())
+                setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            shieldTemporarilyEquipped = false;
+            emergencyTotemPrepared = true;
+            return;
+        }
         if (!totemLoadoutEnabled()) {
             if (!isUsingItem() && !getOffhandItem().is(Items.SHIELD))
                 setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
@@ -313,6 +320,7 @@ public final class Ht1CombatBot extends PathfinderMob {
             case "axe" -> new ItemStack(Items.NETHERITE_AXE);
             case "mace" -> createBreachMace();
             case "spear" -> createLungeSpear();
+            case "cart" -> new ItemStack(Items.CROSSBOW);
             default -> createSharpnessKnockbackSword();
         };
         setItemSlot(EquipmentSlot.MAINHAND, weapon);
@@ -366,7 +374,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         useCapturedPearl();
         tickPearlCombo();
         // A selected mode is exclusive: only auto enables every advanced combat system.
-        if ("auto".equals(style) || "anchor".equals(style)) tickDoubleAnchor();
+        if ("auto".equals(style) || "crystal".equals(style)) tickDoubleAnchor();
         if ("auto".equals(style) || "crystal".equals(style)) {
             tickCrystalCombo();
             tickCrystalStunSlam();
