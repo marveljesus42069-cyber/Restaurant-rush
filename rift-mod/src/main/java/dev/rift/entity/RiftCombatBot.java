@@ -56,7 +56,7 @@ public final class RiftCombatBot extends PathfinderMob {
     private UUID ownerUuid;
     private String style = "auto";
     private RiftStrategyLab.Genome strategyGenome;
-    private RiftStrategyLab.Genome activeGenome;
+    private RiftStrategyLab.Genome activeGenome = RiftStrategyLab.best("auto");
     private UUID strategyTargetUuid;
     private float strategyLastEnemyHealth;
     private float strategyLastOwnHealth = 20.0F;
@@ -336,7 +336,7 @@ public final class RiftCombatBot extends PathfinderMob {
         style = requested == null ? "auto" : requested.toLowerCase(java.util.Locale.ROOT);
         strategyTargetUuid = null;
         strategyGenome = null;
-        activeGenome = null;
+        activeGenome = RiftStrategyLab.best(style);
         ItemStack weapon = switch (style) {
             case "axe" -> new ItemStack(Items.NETHERITE_AXE);
             case "mace" -> createBreachMace();
@@ -1415,7 +1415,7 @@ public final class RiftCombatBot extends PathfinderMob {
             }
             boolean axe = getMainHandItem().is(Items.NETHERITE_AXE);
             boolean mace = getMainHandItem().is(Items.MACE);
-            boolean hurt = getHealth() < getMaxHealth() * 0.4F;
+            boolean hurt = getHealth() < getMaxHealth() * Math.min(0.65F, 0.4F * activeGenome.defenseBias());
             // Keep the base attack attribute at the normal vanilla value.
             // Weapon damage and enchantments come from the equipped item instead.
 
@@ -1465,6 +1465,7 @@ public final class RiftCombatBot extends PathfinderMob {
                     case 2 -> -strafe * activeGenome.strafeScale() * 0.48F;
                     default -> strafe * activeGenome.strafeScale() * 0.5F;
                 };
+                if (hurt) side *= activeGenome.defenseBias();
                 float safeForward = forward;
                 float safeSide = side;
                 double yaw = getYRot() * Math.PI / 180.0;
