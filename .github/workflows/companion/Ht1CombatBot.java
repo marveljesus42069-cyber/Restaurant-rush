@@ -513,7 +513,7 @@ public final class Ht1CombatBot extends PathfinderMob {
             arrow.setOwner(this);
             arrow.setPos(eye.x, eye.y - 0.12, eye.z);
             arrow.shoot(aim.x, aim.y, aim.z, 3.15F, 0.25F);
-            arrow.setSecondsOnFire(100);
+            arrow.igniteForSeconds(5.0F);
             if (!level().addFreshEntity(arrow)) return;
             cartPlacement = railPos;
             cartTargetUuid = enemy.getUUID();
@@ -539,7 +539,7 @@ public final class Ht1CombatBot extends PathfinderMob {
             level().removeBlock(firePos, false);
             return;
         }
-        var arrow = net.minecraft.world.entity.EntityTypes.ARROW.create(level());
+        var arrow = net.minecraft.world.entity.EntityTypes.ARROW.create(level(), net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
         if (arrow == null) {
             level().removeBlock(firePos, false);
             return;
