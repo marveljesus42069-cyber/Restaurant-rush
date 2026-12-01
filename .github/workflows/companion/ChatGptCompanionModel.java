@@ -1,6 +1,9 @@
 package dev.mythlings.client;
 
 import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.model.ArmedModel;
+import net.minecraft.world.entity.HumanoidArm;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
@@ -9,7 +12,7 @@ import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.client.model.geom.PartPose;
 
 /** Simple player-proportioned body for the ChatGPT survival companion. */
-public final class ChatGptCompanionModel extends EntityModel<MythlingRenderState> {
+public final class ChatGptCompanionModel extends EntityModel<MythlingRenderState> implements ArmedModel<MythlingRenderState> {
     private final ModelPart head, body, rightArm, leftArm, rightLeg, leftLeg;
 
     public ChatGptCompanionModel(ModelPart root) {
@@ -41,12 +44,17 @@ public final class ChatGptCompanionModel extends EntityModel<MythlingRenderState
     }
 
     @Override
+    public void translateToHand(MythlingRenderState state, HumanoidArm arm, PoseStack poseStack) {
+        (arm == HumanoidArm.RIGHT ? rightArm : leftArm).translateAndRotate(poseStack);
+    }
+
+    @Override
     public void setupAnim(MythlingRenderState state) {
         head.yRot = state.yRot * ((float)Math.PI / 180F);
         head.xRot = state.xRot * ((float)Math.PI / 180F);
         float swing = state.walkAnimationPos * 0.6662F;
         float amount = Math.min(1.0F, state.walkAnimationSpeed);
-        rightArm.xRot = (float)Math.cos(swing + Math.PI) * 1.4F * amount;
+        rightArm.xRot = (float)Math.cos(swing + Math.PI) * 1.4F * amount - state.attackTime * 1.15F;
         leftArm.xRot = (float)Math.cos(swing) * 1.4F * amount;
         rightLeg.xRot = (float)Math.cos(swing) * 1.4F * amount;
         leftLeg.xRot = (float)Math.cos(swing + Math.PI) * 1.4F * amount;
