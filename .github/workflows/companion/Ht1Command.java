@@ -71,7 +71,7 @@ public final class Ht1Command {
     }
     private static CompletableFuture<Suggestions> suggestModes(
             com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
-        for (String mode : List.of("auto", "sword", "axe", "mace", "crystal", "anchor", "spear"))
+        for (String mode : List.of("auto", "sword", "axe", "mace", "crystal", "cart", "spear"))
             builder.suggest(mode);
         return builder.buildFuture();
     }
@@ -84,8 +84,8 @@ public final class Ht1Command {
     private static int applyMode(CommandContext<CommandSourceStack> c, String requested) {
         if (!(c.getSource().getEntity() instanceof ServerPlayer p)) return 0;
         String s = requested.toLowerCase(java.util.Locale.ROOT);
-        if (!List.of("auto", "sword", "axe", "mace", "crystal", "anchor", "spear").contains(s)) {
-            p.sendSystemMessage(Component.literal("Modes: auto, sword, axe, mace, crystal, anchor, spear."));
+        if (!List.of("auto", "sword", "axe", "mace", "crystal", "cart", "spear").contains(s)) {
+            p.sendSystemMessage(Component.literal("Modes: auto, sword, axe, mace, crystal, cart, spear."));
             return 0;
         }
         List<Ht1CombatBot> bots = owned(p);
