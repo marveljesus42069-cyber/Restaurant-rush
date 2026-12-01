@@ -15,6 +15,7 @@ import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -32,6 +33,8 @@ public class ChatGptCompanion extends PathfinderMob {
     private int foodLevel = 20;
     private int foodTick;
     private boolean respawnQueued;
+    private int decisionCooldown;
+    private int retreatTicks;
 
     public ChatGptCompanion(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -64,6 +67,7 @@ public class ChatGptCompanion extends PathfinderMob {
         goalSelector.addGoal(6, new WaterAvoidingRandomStrollGoal(this, 0.9));
         goalSelector.addGoal(7, new LookAtPlayerGoal(this, Player.class, 12.0F));
         goalSelector.addGoal(8, new RandomLookAroundGoal(this));
+        targetSelector.addGoal(0, new HurtByTargetGoal(this));
         targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Monster.class, true));
     }
 
@@ -77,7 +81,7 @@ public class ChatGptCompanion extends PathfinderMob {
         super.tick();
         if (level().isClientSide() || !isAlive()) return;
         if (++foodTick >= 1200) { foodTick = 0; foodLevel = Math.max(0, foodLevel - 1); }
-        if (foodLevel <= 12 && tickCount % 30 == 0) {
+        if ((foodLevel <= 12 || getHealth() <= getMaxHealth() * 0.45F) && tickCount % 30 == 0) {
             ItemStack food = getOffhandItem();
             if (food.is(Items.COOKED_BEEF) || food.is(Items.BREAD) || food.is(Items.COOKED_PORKCHOP)) {
                 food.shrink(1);
@@ -87,6 +91,26 @@ public class ChatGptCompanion extends PathfinderMob {
             }
         }
         ServerPlayer owner = ownerUuid == null ? null : ((ServerLevel) level()).getServer().getPlayerList().getPlayer(ownerUuid);
+        if (owner != null && owner.level() == level()) {
+            if (++decisionCooldown >= 10) {
+                decisionCooldown = 0;
+                Monster threat = level().getEntitiesOfClass(Monster.class, getBoundingBox().inflate(16.0),
+                        mob -> mob.isAlive() && mob.getTarget() == owner).stream().findFirst().orElse(null);
+                if (threat != null && getTarget() != threat) {
+                    setTarget(threat);
+                    retreatTicks = 0;
+                }
+                if (getHealth() <= getMaxHealth() * 0.25F && threat == null) {
+                    retreatTicks = 60;
+                    setTarget(null);
+                    getNavigation().moveTo(owner, 1.35);
+                } else if (retreatTicks > 0) {
+                    retreatTicks--;
+                    setTarget(null);
+                    getNavigation().moveTo(owner, 1.25);
+                }
+            }
+        }
         if (owner != null && owner.level() == level() && following) {
             double distance = distanceTo(owner);
             setSprinting(owner.isSprinting() || distance > 9.0);
@@ -99,7 +123,10 @@ public class ChatGptCompanion extends PathfinderMob {
                 }
             }
         }
-        if (isOnFire() && tickCount % 10 == 0) setTarget(null);
+        if (isOnFire() && tickCount % 10 == 0) {
+            setTarget(null);
+            if (owner != null && owner.level() == level()) getNavigation().moveTo(owner, 1.5);
+        }
     }
 
     @Override
