@@ -223,21 +223,6 @@ public class ChatGptCompanion extends PathfinderMob {
     }
 
     @Override
-    protected boolean checkTotemDeathProtection() {
-        ItemStack totem = getOffhandItem();
-        if (!totem.is(Items.TOTEM_OF_UNDYING)) return super.checkTotemDeathProtection();
-        totem.shrink(1);
-        setHealth(1.0F);
-        clearFire();
-        removeAllEffects();
-        addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.REGENERATION, 900, 1));
-        addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.ABSORPTION, 100, 1));
-        addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.FIRE_RESISTANCE, 800, 0));
-        level().broadcastEntityEvent(this, (byte) 35);
-        return true;
-    }
-
-    @Override
     public void die(DamageSource source) {
         if (!respawnQueued && ownerUuid != null && !level().isClientSide()) {
             respawnQueued = true;
