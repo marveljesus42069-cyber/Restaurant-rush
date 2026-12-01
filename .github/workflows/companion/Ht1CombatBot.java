@@ -503,6 +503,22 @@ public final class Ht1CombatBot extends PathfinderMob {
             // Do not cancel a golden-apple use to attack.
             if (healing) { setSprinting(false); getNavigation().stop(); return; }
 
+            // Low-health survival decision: if no apple is currently available,
+            // create space instead of repeatedly trading while one hit from death.
+            // Re-enter once health recovers or the opponent is no longer close.
+            if (getHealth() <= getMaxHealth() * 0.30F && healCooldown > 0
+                    && distance < 36.0 && enemy.isAlive()) {
+                Vec3 away = position().subtract(enemy.position());
+                away = new Vec3(away.x, 0.0, away.z);
+                if (away.lengthSqr() < 0.01) away = new Vec3(1.0, 0.0, 0.0);
+                away = away.normalize();
+                Vec3 escape = position().add(away.scale(7.0));
+                setSprinting(true);
+                getNavigation().moveTo(escape.x, escape.y, escape.z, 1.45);
+                getMoveControl().strafe(-0.55F, strafe * 0.8F);
+                return;
+            }
+
             // Raise the offhand shield briefly when a nearby opponent begins a swing.
             if (isUsingItem() && getUsedItemHand() == InteractionHand.OFF_HAND) {
                 if (--shieldBlockTicks <= 0) stopUsingItem();
