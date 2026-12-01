@@ -508,7 +508,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (nextInstaCart) {
             // Insta Cart: commit the burning projectile first, then place the
             // rail and TNT minecart during its flight window.
-            var arrow = net.minecraft.world.entity.EntityTypes.ARROW.create(level());
+            var arrow = net.minecraft.world.entity.EntityTypes.ARROW.create(level(), net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
             if (arrow == null) return;
             arrow.setOwner(this);
             arrow.setPos(eye.x, eye.y - 0.12, eye.z);
@@ -559,7 +559,7 @@ public final class Ht1CombatBot extends PathfinderMob {
                 || !level().getBlockState(railPos.below()).isSolid()) return false;
         if (!level().setBlockAndUpdate(railPos,
                 net.minecraft.world.level.block.Blocks.RAIL.defaultBlockState())) return false;
-        var cart = net.minecraft.world.entity.EntityTypes.TNT_MINECART.create(level());
+        var cart = net.minecraft.world.entity.EntityTypes.TNT_MINECART.create(level(), net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
         if (cart == null) {
             level().removeBlock(railPos, false);
             return false;
