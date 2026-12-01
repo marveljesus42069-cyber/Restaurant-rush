@@ -73,8 +73,45 @@ jobs:
           addon_resources = Path("build/companion-resources/assets/mythlings_chatgpt_bots/textures/entity")
           addon_resources.mkdir(parents=True, exist_ok=True)
           (addon_resources / "chatgpt.png").write_bytes(base64.b64decode(skin))
-          ht1_skin = Path("../../.github/workflows/companion/ht1.png.b64").read_text().strip()
-          (addon_resources / "ht1.png").write_bytes(base64.b64decode(ht1_skin))
+          # Generate a dedicated 64x64 HT1 skin using only Python's standard library.
+          import struct, zlib
+          w = h = 64
+          pixels = bytearray(w * h * 4)
+          def rect(x0, y0, x1, y1, color):
+              for yy in range(y0, y1 + 1):
+                  for xx in range(x0, x1 + 1):
+                      i = (yy * w + xx) * 4
+                      pixels[i:i+4] = bytes((*color, 255))
+          black=(12,14,20); dark=(28,30,38); red=(165,24,36)
+          grey=(86,89,96); light=(132,134,139); skin=(190,145,112)
+          cyan=(45,190,220); white=(205,205,205)
+          # Head: dark tactical helmet and cyan visor.
+          rect(8,8,15,15,skin); rect(8,8,15,10,black); rect(8,11,15,12,dark)
+          rect(9,13,14,14,black); rect(9,13,10,13,cyan); rect(13,13,14,13,cyan)
+          rect(40,8,47,15,black); rect(40,8,47,10,red); rect(41,11,46,12,dark)
+          # Red-and-black tactical jacket, front and back torso.
+          rect(20,20,27,31,dark); rect(20,20,21,31,red); rect(26,20,27,31,red)
+          rect(22,20,25,31,black); rect(23,21,24,27,grey)
+          rect(22,28,25,29,red); rect(22,30,25,31,black)
+          rect(20,36,27,47,black); rect(20,36,27,37,red); rect(20,45,27,47,red)
+          # Sleeves with red shoulder stripes and grey forearm panels.
+          rect(44,20,47,31,dark); rect(44,20,45,25,red); rect(46,20,47,31,grey)
+          rect(36,52,39,63,dark); rect(36,52,37,57,red); rect(38,52,39,63,grey)
+          rect(52,20,55,31,black); rect(52,20,53,25,red); rect(54,20,55,31,grey)
+          rect(44,52,47,63,black); rect(44,52,45,57,red); rect(46,52,47,63,grey)
+          # Grey camouflage trousers with dark and muted red pixels; black boots.
+          for x in (4,20):
+              rect(x,20,x+3,31,grey)
+              rect(x,21,x+1,22,dark); rect(x+2,24,x+3,25,light)
+              rect(x,27,x+1,28,red); rect(x+2,29,x+3,30,dark)
+              rect(x,30,x+3,31,black)
+          rect(4,36,7,47,dark); rect(4,38,5,40,grey); rect(6,43,7,45,red)
+          rect(4,52,7,63,dark); rect(4,54,5,56,grey); rect(6,59,7,61,red)
+          def png_chunk(kind, data):
+              return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+          raw=b"".join(b"\\x00"+bytes(pixels[y*w*4:(y+1)*w*4]) for y in range(h))
+          png=b"\\x89PNG\\r\\n\\x1a\\n"+png_chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,6,0,0,0))+png_chunk(b"IDAT",zlib.compress(raw,9))+png_chunk(b"IEND",b"")
+          (addon_resources / "ht1.png").write_bytes(png)
           import json
           metadata = {
               "schemaVersion": 1,
