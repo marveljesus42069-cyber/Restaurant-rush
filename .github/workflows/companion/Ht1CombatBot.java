@@ -105,6 +105,18 @@ public final class Ht1CombatBot extends PathfinderMob {
         return sword;
     }
 
+    private boolean hasNearlyBrokenArmor(net.minecraft.world.entity.LivingEntity entity) {
+        for (EquipmentSlot slot : new EquipmentSlot[] {
+                EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+            ItemStack armor = entity.getItemBySlot(slot);
+            if (armor.isDamageableItem() && armor.getMaxDamage() > 0) {
+                int remaining = armor.getMaxDamage() - armor.getDamageValue();
+                if (remaining <= Math.max(12, armor.getMaxDamage() / 8)) return true;
+            }
+        }
+        return false;
+    }
+
     private ItemStack protectFour(ItemStack armor) {
         var enchantments = level().registryAccess().lookupOrThrow(
                 net.minecraft.core.registries.Registries.ENCHANTMENT);
@@ -491,6 +503,12 @@ public final class Ht1CombatBot extends PathfinderMob {
         private int forwardBursts;
         private int backwardBursts;
         private int lastRadialDirection;
+        // Learn the opponent's swing rhythm and pre-raise the shield against
+        // repeated, timed attacks instead of reacting only after the swing begins.
+        private boolean previousEnemySwing;
+        private int lastEnemySwingTick = -100;
+        private int enemySwingInterval = 10;
+        private int enemySwingSamples;
         private int crystalEvadeTicks;
         private UUID lastCountedCrystal;
         private int phase;
@@ -512,6 +530,22 @@ public final class Ht1CombatBot extends PathfinderMob {
             if (enemy == null || !enemy.isAlive()) { setSprinting(false); return; }
             double distance = distanceToSqr(enemy);
             lookControl.setLookAt(enemy, 35.0F, 35.0F);
+
+            boolean enemySwinging = enemy.getAttackAnim(0.0F) > 0.55F;
+            if (enemySwinging && !previousEnemySwing) {
+                int interval = tickCount - lastEnemySwingTick;
+                if (lastEnemySwingTick >= 0 && interval >= 5 && interval <= 40) {
+                    enemySwingInterval = enemySwingSamples == 0 ? interval
+                            : (enemySwingInterval * 2 + interval) / 3;
+                    enemySwingSamples = Math.min(5, enemySwingSamples + 1);
+                }
+                lastEnemySwingTick = tickCount;
+            }
+            previousEnemySwing = enemySwinging;
+            int ticksSinceEnemySwing = tickCount - lastEnemySwingTick;
+            boolean predictedEnemySwing = enemySwingSamples >= 2
+                    && ticksSinceEnemySwing >= enemySwingInterval - 2
+                    && ticksSinceEnemySwing <= enemySwingInterval + 1;
 
             // Learn from actual exchange outcomes. If HT1 stays close and has
             // line of sight but the opponent's health does not fall across two
@@ -548,6 +582,10 @@ public final class Ht1CombatBot extends PathfinderMob {
                 aerialMemoryTicks = 0;
                 targetJumpCount = 0;
                 previousTargetAirborne = false;
+                previousEnemySwing = false;
+                lastEnemySwingTick = -100;
+                enemySwingInterval = 10;
+                enemySwingSamples = 0;
                 exchangeTicks = 0;
                 noProgressWindows = 0;
                 exchangeHealthSnapshot = enemy.getHealth();
@@ -669,8 +707,10 @@ public final class Ht1CombatBot extends PathfinderMob {
                 else { setSprinting(false); return; }
             }
             if (!isUsingItem() && getOffhandItem().is(Items.SHIELD)
-                    && distance < 16.0 && enemy.getAttackAnim(0.0F) > 0.55F) {
-                shieldBlockTicks = 5 + getRandom().nextInt(4);
+                    && distance < 16.0
+                    && (enemySwinging || (predictedEnemySwing
+                    && !enemy.getMainHandItem().is(Items.MACE)))) {
+                shieldBlockTicks = predictedEnemySwing ? 4 : 5 + getRandom().nextInt(4);
                 startUsingItem(InteractionHand.OFF_HAND);
                 setSprinting(false);
                 return;
@@ -707,7 +747,9 @@ public final class Ht1CombatBot extends PathfinderMob {
                 boolean aerialOpening = distance < 64.0
                         && (enemy.getDeltaMovement().y < -0.15 || enemy.getY() > getY() + 1.25);
                 boolean jumpHabit = aerialMemoryTicks >= 8 || (targetJumpCount >= 3 && targetAirborne);
-                boolean armoredTarget = enemy.getArmorValue() >= 15;
+                boolean armorNearBreak = hasNearlyBrokenArmor(enemy);
+                boolean armoredTarget = enemy.getArmorValue() >= 15 && !armorNearBreak;
+                boolean finishingWindow = enemy.getHealth() <= enemy.getMaxHealth() * 0.35F;
                 boolean maceThreat = opponentProfile != null && opponentProfile.maceSightings >= 3;
                 boolean opponentHasTotem = opponentProfile != null
                         && (opponentProfile.totemHeldTicks > 0 || opponentProfile.totemPops > 0);
@@ -721,8 +763,8 @@ public final class Ht1CombatBot extends PathfinderMob {
                     strafe = getRandom().nextBoolean() ? 1.0F : -1.0F;
                 }
                 ItemStack counterWeapon = shieldHabit ? new ItemStack(Items.NETHERITE_AXE)
-                        : (aerialOpening || jumpHabit || armoredTarget) ? new ItemStack(Items.MACE)
-                        : new ItemStack(Items.NETHERITE_SWORD);
+                        : (aerialOpening || jumpHabit || armoredTarget) && !finishingWindow
+                        ? new ItemStack(Items.MACE) : new ItemStack(Items.NETHERITE_SWORD);
                 // Against a repeatedly observed mace user, favor lateral movement and
                 // avoid jumping into their falling-attack window.
                 if (maceThreat && distance < 25.0 && enemy.getDeltaMovement().y < -0.05) {
@@ -855,6 +897,15 @@ public final class Ht1CombatBot extends PathfinderMob {
             }
             Vec3 threat = crystal != null ? crystal.position()
                     : chargedAnchor != null ? Vec3.atCenterOf(chargedAnchor) : null;
+            if (crystal != null && getTarget() != null && getTarget().isAlive()
+                    && distanceToSqr(crystal) >= 64.0
+                    && getTarget().distanceToSqr(crystal.position()) <= 49.0
+                    && level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+                // Detonate an enemy crystal when the target is in range and RIFT
+                // has a conservative eight-block safety margin.
+                crystal.hurtServer(serverLevel, level().damageSources().mobAttack(Ht1CombatBot.this), 1.0F);
+                return true;
+            }
             if (threat == null) return false;
             Vec3 away = position().subtract(threat);
             away = new Vec3(away.x, 0.0, away.z);
