@@ -85,7 +85,7 @@ jobs:
           s = s.replace("import dev.mythlings.client.MythlingRenderer;",
                         "import dev.mythlings.client.MythlingRenderer;\nimport dev.mythlings.client.ChatGptCompanionRenderer;\nimport dev.mythlings.client.ChatGptCompanionModel;\nimport dev.mythlings.client.MythlingModelLayers;")
           marker = "        EntityRendererRegistry.register(Mythlings.ORB_PROJECTILE, ThrownItemRenderer::new);"
-          renderer = "        net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry.registerModelLayer(MythlingModelLayers.CHATGPT_COMPANION, ChatGptCompanionModel::createLayer);\n        EntityRendererRegistry.register(Mythlings.CHATGPT_COMPANION, ChatGptCompanionRenderer::new);"
+          renderer = "        EntityRendererRegistry.register(Mythlings.CHATGPT_COMPANION, ChatGptCompanionRenderer::new);"
           if "ChatGptCompanionRenderer::new" not in s:
               s = s.replace(marker, renderer + "\n" + marker)
           p.write_text(s)
