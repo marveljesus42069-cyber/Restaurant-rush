@@ -1,4 +1,4 @@
-name: Build separate Mythlings and Bots mods # validates current Minecraft 26.2 companion sources and cart entity spawning
+name: Build separate Mythlings and Bots mods # validates current Minecraft 26.2 companion sources and arrow ignition
 
 on:
   push:
