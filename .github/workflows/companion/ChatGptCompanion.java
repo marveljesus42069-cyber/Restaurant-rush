@@ -93,6 +93,10 @@ public class ChatGptCompanion extends PathfinderMob {
      */
     private final class TacticalMeleeAttackGoal extends MeleeAttackGoal {
         private float strafeDirection = 1.0F;
+        private int nextDecision;
+        private int movementTicks;
+        private int sprintResetTicks;
+        private int combatPhase;
 
         TacticalMeleeAttackGoal() {
             super(ChatGptCompanion.this, 1.45, true);
@@ -110,22 +114,64 @@ public class ChatGptCompanion extends PathfinderMob {
             double distance = distanceToSqr(enemy);
             lookControl.setLookAt(enemy, 30.0F, 30.0F);
 
-            // Sprint to close the gap, then use controlled movement at melee range.
-            setSprinting(distance > 3.5 && distance < 196.0);
-            if (distance > 9.0 && tickCount % 8 == 0) {
-                getNavigation().moveTo(enemy, 1.65);
+            // Re-evaluate tactics at irregular intervals. The choice depends on range,
+            // health, the opponent's shield and the current weapon rather than a fixed combo.
+            if (--nextDecision <= 0) {
+                nextDecision = 4 + getRandom().nextInt(9);
+                combatPhase = getRandom().nextInt(6);
+                if (getRandom().nextInt(5) == 0) strafeDirection = -strafeDirection;
+                movementTicks = 5 + getRandom().nextInt(12);
+                if (distance > 3.5 && distance < 196.0 && getRandom().nextInt(4) != 0) {
+                    setSprinting(true);
+                    sprintResetTicks = 0;
+                } else if (getRandom().nextInt(3) == 0) {
+                    setSprinting(false);
+                    sprintResetTicks = 2 + getRandom().nextInt(3);
+                }
             }
 
-            // Jump when the enemy is above us or while entering a close-range fight.
-            if (onGround() && distance < 25.0
-                    && (enemy.getY() > getY() + 0.6 || (distance < 7.0 && tickCount % 16 == 0))) {
+            // Vary sprint timing to create occasional sprint-reset hits and avoid a
+            // perfectly repeating approach pattern.
+            if (sprintResetTicks > 0) {
+                sprintResetTicks--;
+                setSprinting(false);
+            } else if (distance > 3.5 && distance < 196.0 && movementTicks > 0) {
+                setSprinting(true);
+            }
+
+            if (distance > 9.0 && tickCount % (5 + getRandom().nextInt(5)) == 0) {
+                getNavigation().moveTo(enemy, 1.35 + getRandom().nextDouble() * 0.55);
+            }
+
+            // Change between direct pressure, circling, short retreats and diagonal
+            // approaches. The timing and direction are intentionally non-periodic.
+            if (movementTicks > 0 && distance > 2.5 && distance < 64.0) {
+                movementTicks--;
+                float forward = switch (combatPhase) {
+                    case 0 -> 0.95F;
+                    case 1 -> 0.35F;
+                    case 2 -> -0.25F;
+                    case 3 -> 0.65F;
+                    case 4 -> 0.10F;
+                    default -> 0.75F;
+                };
+                float side = switch (combatPhase) {
+                    case 0 -> strafeDirection * 0.25F;
+                    case 1, 3 -> strafeDirection * 0.95F;
+                    case 2 -> -strafeDirection * 0.8F;
+                    case 4 -> strafeDirection * 1.1F;
+                    default -> -strafeDirection * 0.4F;
+                };
+                getMoveControl().strafe(forward, side);
+            }
+
+            // Jump timing is randomized; mace users seek height, while other kits
+            // mix grounded pressure with occasional jumps instead of bunny-hopping.
+            boolean maceStyle = getMainHandItem().is(Items.MACE);
+            if (onGround() && distance < (maceStyle ? 49.0 : 25.0)
+                    && (enemy.getY() > getY() + 0.6
+                    || (getRandom().nextInt(maceStyle ? 5 : 13) == 0 && distance < 16.0))) {
                 jumpControl.jump();
-            }
-
-            // Alternate lateral movement during the approach/trade to avoid standing still.
-            if (distance > 4.0 && distance < 36.0 && tickCount % 12 == 0) {
-                strafeDirection = -strafeDirection;
-                getMoveControl().strafe(0.75F, strafeDirection * 0.85F);
             }
         }
 
@@ -275,10 +321,11 @@ public class ChatGptCompanion extends PathfinderMob {
         upgradeArmor(owner, EquipmentSlot.CHEST);
         upgradeArmor(owner, EquipmentSlot.LEGS);
         upgradeArmor(owner, EquipmentSlot.FEET);
-        int currentWeapon = weaponScore(getMainHandItem());
+        LivingEntity opponent = getTarget();
+        int currentWeapon = weaponScore(getMainHandItem(), opponent);
         for (int i = 0; i < owner.getInventory().getContainerSize(); i++) {
             ItemStack stack = owner.getInventory().getItem(i);
-            if (weaponScore(stack) > currentWeapon) {
+            if (weaponScore(stack, opponent) > currentWeapon) {
                 ItemStack taken = owner.getInventory().removeItem(i, 1);
                 ItemStack old = getMainHandItem();
                 setItemSlot(EquipmentSlot.MAINHAND, taken);
@@ -353,12 +400,26 @@ public class ChatGptCompanion extends PathfinderMob {
         return 0;
     }
 
-    private int weaponScore(ItemStack stack) {
-        if (stack.is(Items.MACE)) return 12;
-        if (stack.is(Items.NETHERITE_SWORD)) return 11;
-        if (stack.is(Items.DIAMOND_SWORD)) return 10;
-        if (stack.is(Items.NETHERITE_AXE)) return 9;
-        if (stack.is(Items.IRON_SWORD) || stack.is(Items.DIAMOND_AXE)) return 8;
+    private int weaponScore(ItemStack stack, LivingEntity opponent) {
+        boolean shieldPressure = opponent != null && opponent.isBlocking();
+        // Axes become the preferred counter when an opponent is actively blocking.
+        if (shieldPressure) {
+            if (stack.is(Items.NETHERITE_AXE)) return 16;
+            if (stack.is(Items.DIAMOND_AXE)) return 15;
+            if (stack.is(Items.IRON_AXE)) return 14;
+            if (stack.is(Items.MACE)) return 12;
+            if (stack.is(Items.NETHERITE_SWORD)) return 11;
+            if (stack.is(Items.DIAMOND_SWORD)) return 10;
+            if (stack.is(Items.IRON_SWORD)) return 8;
+            return 0;
+        }
+        // Outside shield pressure, favor high-damage mace/sword options.
+        if (stack.is(Items.MACE)) return 13;
+        if (stack.is(Items.NETHERITE_SWORD)) return 12;
+        if (stack.is(Items.DIAMOND_SWORD)) return 11;
+        if (stack.is(Items.NETHERITE_AXE)) return 10;
+        if (stack.is(Items.DIAMOND_AXE)) return 9;
+        if (stack.is(Items.IRON_SWORD)) return 8;
         if (stack.is(Items.IRON_AXE)) return 7;
         if (stack.is(Items.STONE_SWORD)) return 6;
         return 0;
