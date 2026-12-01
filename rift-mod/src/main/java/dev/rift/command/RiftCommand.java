@@ -33,7 +33,7 @@ public final class RiftCommand {
                         .then(Commands.literal("dismiss").executes(RiftCommand::dismiss))
                         .then(Commands.literal("mode").then(Commands.argument("mode", StringArgumentType.word())
                                 .suggests((ctx, builder) -> suggestModes(builder))
-                                .executes(RiftCommand::mode))));
+                                .executes(RiftCommand::mode)))));
     }
 
     private static List<RiftCombatBot> owned(ServerPlayer player) {
