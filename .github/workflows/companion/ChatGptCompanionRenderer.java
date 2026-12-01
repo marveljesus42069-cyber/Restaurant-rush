@@ -5,12 +5,13 @@ import dev.mythlings.entity.ChatGptCompanion;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.resources.Identifier;
+import net.minecraft.client.model.geom.ModelLayers;
 
 public final class ChatGptCompanionRenderer extends MobRenderer<ChatGptCompanion, MythlingRenderState, ChatGptCompanionModel> {
     private static final Identifier TEXTURE = Mythlings.id("textures/entity/chatgpt.png");
 
     public ChatGptCompanionRenderer(EntityRendererProvider.Context context) {
-        super(context, new ChatGptCompanionModel(context.bakeLayer(MythlingModelLayers.CHATGPT_COMPANION)), 0.45F);
+        super(context, new ChatGptCompanionModel(context.bakeLayer(ModelLayers.PLAYER)), 0.45F);
     }
 
     @Override public MythlingRenderState createRenderState() { return new MythlingRenderState(); }
@@ -20,5 +21,5 @@ public final class ChatGptCompanionRenderer extends MobRenderer<ChatGptCompanion
         super.extractRenderState(entity, state, partialTick);
     }
 
-    @Override protected Identifier getTextureLocation(MythlingRenderState state) { return TEXTURE; }
+    @Override public Identifier getTextureLocation(MythlingRenderState state) { return TEXTURE; }
 }
