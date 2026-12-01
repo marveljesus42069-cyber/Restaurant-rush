@@ -37,6 +37,8 @@ public final class Ht1CombatBot extends PathfinderMob {
     private int comboStage;
     private int jumpResetCooldown;
     private int anchorCooldown;
+    private int capturedPearlCharges;
+    private int pearlCooldown;
     private int anchorStage;
     private int anchorDelay;
     private net.minecraft.core.BlockPos firstAnchor = null;
@@ -118,6 +120,8 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (comboCooldown > 0) comboCooldown--;
         if (jumpResetCooldown > 0) jumpResetCooldown--;
         if (anchorCooldown > 0) anchorCooldown--;
+        if (pearlCooldown > 0) pearlCooldown--;
+        useCapturedPearl();
         tickDoubleAnchor();
         // Break off combat and seek water if environmental damage catches the bot.
         if ((isOnFire() || isInLava()) && tickCount % 10 == 0) {
@@ -292,6 +296,7 @@ public final class Ht1CombatBot extends PathfinderMob {
             if (projectile.getType().toString().toLowerCase(java.util.Locale.ROOT).contains("ender_pearl")
                     && relative.lengthSqr() < 3.0 && closest.lengthSqr() < 1.0) {
                 projectile.discard();
+                capturedPearlCharges = Math.min(2, capturedPearlCharges + 1);
                 continue;
             }
             if (relative.lengthSqr() < 64.0 && closest.lengthSqr() < 2.25) {
@@ -305,6 +310,28 @@ public final class Ht1CombatBot extends PathfinderMob {
         }
     }
 
+
+    /**
+     * Spend a caught pearl charge to reposition behind a distant target.
+     * randomTeleport checks for a safe landing spot, so HT1 does not blindly
+     * teleport into walls, lava, or an occupied block.
+     */
+    private void useCapturedPearl() {
+        if (capturedPearlCharges <= 0 || pearlCooldown > 0 || getTarget() == null
+                || !getTarget().isAlive() || isPassenger() || isVehicle()) return;
+        var enemy = getTarget();
+        double distance = distanceToSqr(enemy);
+        if (distance < 144.0 || distance > 784.0 || isInWater() || isInLava()) return;
+        Vec3 facing = new Vec3(-Math.sin(enemy.getYRot() * Math.PI / 180.0), 0.0,
+                Math.cos(enemy.getYRot() * Math.PI / 180.0));
+        Vec3 behind = enemy.position().subtract(facing.scale(1.8));
+        if (randomTeleport(behind.x, enemy.getY(), behind.z, true)) {
+            capturedPearlCharges--;
+            pearlCooldown = 100;
+            playSound(SoundEvents.ENDERMAN_TELEPORT, 1.0F, 1.0F);
+            setSprinting(true);
+        }
+    }
 
     /** Find a nearby water block to extinguish fire damage. */
     private net.minecraft.core.BlockPos findNearbyWater() {
