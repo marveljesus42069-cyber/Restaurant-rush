@@ -282,9 +282,39 @@ public final class Ht1CombatBot extends PathfinderMob {
 
     public String getStyle() { return style; }
 
+    /**
+     * Attribute swap: RIFT switches between a slightly faster pursuit profile
+     * and his normal close-combat profile. Base attack damage is always reset
+     * to the requested vanilla value of 1.0.
+     */
+    private void updateCombatAttributes() {
+        var movement = getAttribute(Attributes.MOVEMENT_SPEED);
+        if (movement == null) return;
+        var enemy = getTarget();
+        boolean pursuitMode = enemy != null && enemy.isAlive()
+                && isSprinting() && !isInWater() && !isInLava()
+                && distanceToSqr(enemy) > 25.0 && distanceToSqr(enemy) < 225.0;
+        movement.setBaseValue(pursuitMode ? 0.68 : 0.62);
+        var attackDamage = getAttribute(Attributes.ATTACK_DAMAGE);
+        if (attackDamage != null) attackDamage.setBaseValue(1.0);
+    }
+
+    @Override public boolean doHurtTarget(net.minecraft.server.level.ServerLevel serverLevel,
+                                         net.minecraft.world.entity.Entity target) {
+        boolean fallingMaceHit = getMainHandItem().is(Items.MACE)
+                && getDeltaMovement().y < -0.15;
+        boolean hit = super.doHurtTarget(serverLevel, target);
+        if (hit && fallingMaceHit && target instanceof net.minecraft.world.entity.LivingEntity living) {
+            living.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                    net.minecraft.world.effect.MobEffects.SLOWNESS, 12, 1), this);
+        }
+        return hit;
+    }
+
     @Override public void tick() {
         super.tick();
         if (level().isClientSide() || !isAlive()) return;
+        updateCombatAttributes();
         if (healCooldown > 0) healCooldown--;
         maintainEquipment();
         manageEmergencyTotem();
