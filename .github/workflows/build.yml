@@ -5,7 +5,6 @@ on:
     paths:
       - "rift-mod/**"
       - ".github/workflows/build.yml"
-      - ".github/workflows/mythlings-mod-source-wings.zip"
   workflow_dispatch:
 
 permissions:
@@ -15,65 +14,19 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout RIFT project
+      - name: Checkout standalone RIFT project
         uses: actions/checkout@v4
 
-      - name: Prepare isolated RIFT Gradle project
+      - name: Prepare RIFT skin asset
         run: |
-          test -f .github/workflows/mythlings-mod-source-wings.zip
-          unzip -q .github/workflows/mythlings-mod-source-wings.zip -d build-template
           python3 - <<'PY'
           from pathlib import Path
           import base64
-          import re
-          import shutil
 
-          template = Path("build-template/mythlings-mod")
-          target = Path("rift-build")
-          target.mkdir(parents=True, exist_ok=True)
-
-          for name in ("build.gradle", "settings.gradle", "gradle.properties"):
-              source = template / name
-              if not source.exists():
-                  raise SystemExit(f"Missing Fabric build configuration: {source}")
-              shutil.copyfile(source, target / name)
-
-          gradle_dir = template / "gradle"
-          if gradle_dir.exists():
-              shutil.copytree(gradle_dir, target / "gradle", dirs_exist_ok=True)
-
-          # Copy only the independent RIFT sources. No Mythlings source files,
-          # entrypoints, assets, or runtime dependency are copied into this build.
-          shutil.copytree(Path("rift-mod/src"), target / "src")
-
-          settings = target / "settings.gradle"
-          settings.write_text(settings.read_text().replace("mythlings-mod", "rift-mod"))
-
-          props = target / "gradle.properties"
-          text = props.read_text()
-          replacements = {
-              "mod_id": "rift",
-              "mod_name": "RIFT",
-              "mod_version": "1.0.0",
-              "archives_base_name": "rift",
-              "maven_group": "dev.rift",
-          }
-          for key, value in replacements.items():
-              pattern = rf"(?m)^{re.escape(key)}=.*$"
-              if re.search(pattern, text):
-                  text = re.sub(pattern, f"{key}={value}", text)
-              else:
-                  text += f"\n{key}={value}"
-          props.write_text(text)
-
-          # Normalize any old mod label in the copied build script only.
-          build = target / "build.gradle"
-          build.write_text(build.read_text().replace("mythlings", "rift"))
-
-          skin_b64 = Path("rift-mod/skin/rift.png.b64").read_text().strip()
-          skin_path = target / "src/main/resources/assets/rift/textures/entity/rift.png"
-          skin_path.parent.mkdir(parents=True, exist_ok=True)
-          skin_path.write_bytes(base64.b64decode(skin_b64))
+          encoded = Path("rift-mod/skin/rift.png.b64").read_text().strip()
+          image = Path("rift-mod/src/main/resources/assets/rift/textures/entity/rift.png")
+          image.parent.mkdir(parents=True, exist_ok=True)
+          image.write_bytes(base64.b64decode(encoded))
           PY
 
       - name: Set up Java 25
@@ -88,21 +41,22 @@ jobs:
           gradle-version: "9.8.0"
 
       - name: Build standalone RIFT Fabric mod
-        working-directory: rift-build
+        working-directory: rift-mod
         run: gradle assemble --no-daemon
 
       - name: Verify standalone mod contents
-        working-directory: rift-build
+        working-directory: rift-mod
         run: |
           python3 - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile
+          import json
 
-          jars = list(Path("build/libs").glob("*.jar"))
-          main = [p for p in jars if not p.name.endswith("-sources.jar") and not p.name.endswith("-javadoc.jar")]
-          if not main:
+          jars = [p for p in Path("build/libs").glob("*.jar")
+                  if not p.name.endswith("-sources.jar") and not p.name.endswith("-javadoc.jar")]
+          if not jars:
               raise SystemExit("No RIFT mod JAR was produced")
-          jar = main[0]
+          jar = jars[0]
           with ZipFile(jar) as z:
               names = set(z.namelist())
               required = {
@@ -119,7 +73,6 @@ jobs:
               forbidden = [n for n in names if n.startswith("dev/mythlings/") or "chatgpt" in n.lower()]
               if forbidden:
                   raise SystemExit(f"Unexpected Mythlings/ChatGPT content in RIFT JAR: {forbidden[:10]}")
-              import json
               metadata = json.loads(z.read("fabric.mod.json"))
               if metadata.get("id") != "rift":
                   raise SystemExit(f"Wrong mod id: {metadata.get('id')}")
@@ -128,22 +81,10 @@ jobs:
           print(f"Verified standalone RIFT artifact: {jar}")
           PY
 
-      - name: Export isolated RIFT Gradle configuration
-        uses: actions/upload-artifact@v4
-        with:
-          name: rift-project-build-config
-          path: |
-            rift-build/build.gradle
-            rift-build/settings.gradle
-            rift-build/gradle.properties
-            rift-build/gradle/**
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Upload standalone RIFT JAR
         uses: actions/upload-artifact@v4
         with:
           name: rift-standalone-mod
-          path: rift-build/build/libs/*.jar
+          path: rift-mod/build/libs/*.jar
           if-no-files-found: error
           retention-days: 14
