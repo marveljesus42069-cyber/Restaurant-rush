@@ -83,6 +83,10 @@ public final class Ht1CombatBot extends PathfinderMob {
     private int anchorDelay;
     private net.minecraft.core.BlockPos firstAnchor = null;
     private net.minecraft.core.BlockPos secondAnchor = null;
+    private net.minecraft.core.BlockPos thirdAnchor = null;
+    private net.minecraft.core.BlockPos fourthAnchor = null;
+    private int crystalSlamTicks;
+    private UUID crystalSlamTarget;
     // The most recently observed opponent profile is mirrored into this bot's
     // entity save data, allowing learning to survive world saves/restarts.
     private UUID rememberedOpponentUuid;
@@ -329,6 +333,7 @@ public final class Ht1CombatBot extends PathfinderMob {
         tickPearlCombo();
         tickDoubleAnchor();
         tickCrystalCombo();
+        tickCrystalStunSlam();
         // Break off combat and seek water if environmental damage catches the bot.
         if ((isOnFire() || isInLava()) && tickCount % 10 == 0) {
             setTarget(null);
@@ -395,76 +400,85 @@ public final class Ht1CombatBot extends PathfinderMob {
     }
 
     /**
-     * HT1's double-anchor combo. It places two fully charged anchors beside a
-     * grounded target, then detonates them in a short staggered sequence. The
-     * bot keeps a blast-radius safety margin and uses NONE block interaction so
-     * the combo damages fighters without tearing up the arena.
+     * Four-anchor burst: stage four charged anchors around a grounded target,
+     * then detonate them one at a time. Every placement and blast is rechecked
+     * against RIFT's safety radius and the target's current position.
      */
     private void tickDoubleAnchor() {
         if (level().isClientSide()) return;
         if (anchorStage > 0) {
             if (--anchorDelay > 0) return;
-            if (anchorStage == 1) {
-                detonateAnchor(firstAnchor);
-                anchorStage = 2;
+            net.minecraft.core.BlockPos[] anchors = {firstAnchor, secondAnchor, thirdAnchor, fourthAnchor};
+            int index = anchorStage - 1;
+            var enemy = getTarget();
+            net.minecraft.core.BlockPos pos = anchors[index];
+            if (enemy != null && enemy.isAlive() && pos != null
+                    && enemy.distanceToSqr(Vec3.atCenterOf(pos)) < 100.0
+                    && distanceToSqr(Vec3.atCenterOf(pos)) >= 20.25) {
+                detonateAnchor(pos);
+            } else {
+                removeAnchor(pos);
+            }
+            anchorStage++;
+            if (anchorStage <= 4) {
                 anchorDelay = 2;
                 return;
             }
-            var enemy = getTarget();
-            if (enemy != null && enemy.isAlive() && secondAnchor != null
-                    && enemy.distanceToSqr(Vec3.atCenterOf(secondAnchor)) < 100.0) {
-                detonateAnchor(secondAnchor);
-            } else {
-                removeAnchor(secondAnchor);
-            }
             firstAnchor = null;
             secondAnchor = null;
+            thirdAnchor = null;
+            fourthAnchor = null;
             anchorStage = 0;
-            anchorCooldown = 180;
+            anchorCooldown = 220;
             return;
         }
 
         var enemy = getTarget();
         if (anchorCooldown > 0 || enemy == null || !enemy.isAlive()
-                || !(enemy instanceof net.minecraft.world.entity.LivingEntity)
                 || distanceToSqr(enemy) < 6.25 || distanceToSqr(enemy) > 25.0
                 || isInWater() || isInLava() || !onGround()) return;
 
         net.minecraft.core.BlockPos targetPos = enemy.blockPosition();
         java.util.ArrayList<net.minecraft.core.BlockPos> candidates = new java.util.ArrayList<>();
-        int[][] offsets = {{1,0},{-1,0},{0,1},{0,-1},{2,0},{-2,0},{0,2},{0,-2}};
+        int[][] offsets = {{2,0},{-2,0},{0,2},{0,-2},{3,1},{-3,1},{1,3},{1,-3},
+                {-1,3},{-1,-3},{3,-1},{-3,-1}};
         for (int[] offset : offsets) {
             net.minecraft.core.BlockPos pos = targetPos.offset(offset[0], 0, offset[1]);
             if (!level().getBlockState(pos).isAir()
                     || !level().getBlockState(pos.below()).isSolid()
                     || distanceToSqr(Vec3.atCenterOf(pos)) < 20.25
-                    || enemy.distanceToSqr(Vec3.atCenterOf(pos)) > 12.25) continue;
+                    || enemy.distanceToSqr(Vec3.atCenterOf(pos)) > 20.25) continue;
             candidates.add(pos);
         }
-        if (candidates.size() < 2) return;
+        java.util.ArrayList<net.minecraft.core.BlockPos> chosen = new java.util.ArrayList<>();
+        for (net.minecraft.core.BlockPos candidate : candidates) {
+            boolean spaced = true;
+            for (net.minecraft.core.BlockPos existing : chosen) {
+                if (candidate.distSqr(existing) < 4.0) { spaced = false; break; }
+            }
+            if (spaced) chosen.add(candidate);
+            if (chosen.size() == 4) break;
+        }
+        if (chosen.size() < 4) return;
 
         net.minecraft.world.level.block.state.BlockState charged =
                 net.minecraft.world.level.block.Blocks.RESPAWN_ANCHOR.defaultBlockState()
                         .setValue(net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE, 4);
-        firstAnchor = candidates.get(0);
-        secondAnchor = null;
-        for (int i = 1; i < candidates.size(); i++) {
-            if (candidates.get(i).distSqr(firstAnchor) >= 4.0) {
-                secondAnchor = candidates.get(i);
-                break;
+        firstAnchor = chosen.get(0);
+        secondAnchor = chosen.get(1);
+        thirdAnchor = chosen.get(2);
+        fourthAnchor = chosen.get(3);
+        java.util.ArrayList<net.minecraft.core.BlockPos> placed = new java.util.ArrayList<>();
+        for (net.minecraft.core.BlockPos pos : chosen) {
+            if (!level().setBlockAndUpdate(pos, charged)) {
+                for (net.minecraft.core.BlockPos previous : placed) removeAnchor(previous);
+                firstAnchor = null;
+                secondAnchor = null;
+                thirdAnchor = null;
+                fourthAnchor = null;
+                return;
             }
-        }
-        if (secondAnchor == null) { firstAnchor = null; return; }
-        if (!level().setBlockAndUpdate(firstAnchor, charged)) {
-            firstAnchor = null;
-            secondAnchor = null;
-            return;
-        }
-        if (!level().setBlockAndUpdate(secondAnchor, charged)) {
-            removeAnchor(firstAnchor);
-            firstAnchor = null;
-            secondAnchor = null;
-            return;
+            placed.add(pos);
         }
         anchorStage = 1;
         anchorDelay = 2;
@@ -493,6 +507,10 @@ public final class Ht1CombatBot extends PathfinderMob {
                 if (targetInRange && selfSafe) {
                     level().explode(this, crystal.getX(), crystal.getY(), crystal.getZ(),
                             6.0F, Level.ExplosionInteraction.NONE);
+                    if (enemy instanceof net.minecraft.world.entity.LivingEntity) {
+                        crystalSlamTarget = enemy.getUUID();
+                        crystalSlamTicks = 32;
+                    }
                 }
             }
             activeCrystalUuid = null;
@@ -534,6 +552,39 @@ public final class Ht1CombatBot extends PathfinderMob {
             setSprinting(true);
             getNavigation().stop();
         }
+    }
+
+    /**
+     * Crystal-to-mace stun slam follow-up. After a successful crystal burst,
+     * RIFT closes on the same opponent, equips the Breach/Wind Burst mace and
+     * attempts a real falling hit. The existing hit hook applies Slowness.
+     */
+    private void tickCrystalStunSlam() {
+        if (crystalSlamTicks <= 0) return;
+        crystalSlamTicks--;
+        net.minecraft.world.entity.Entity found = crystalSlamTarget == null
+                ? null : level().getEntity(crystalSlamTarget);
+        if (!(found instanceof net.minecraft.world.entity.LivingEntity enemy)
+                || !enemy.isAlive() || distanceToSqr(enemy) > 196.0 || isInWater() || isInLava()) {
+            crystalSlamTicks = 0;
+            crystalSlamTarget = null;
+            return;
+        }
+        if (!getMainHandItem().is(Items.MACE)) setItemSlot(EquipmentSlot.MAINHAND, createBreachMace());
+        lookControl.setLookAt(enemy, 45.0F, 45.0F);
+        Vec3 toward = enemy.position().subtract(position());
+        Vec3 horizontal = new Vec3(toward.x, 0.0, toward.z);
+        if (onGround() && horizontal.lengthSqr() > 0.01 && horizontal.lengthSqr() < 144.0
+                && level().getBlockState(blockPosition().above(2)).isAir()) {
+            Vec3 direction = horizontal.normalize();
+            Vec3 velocity = getDeltaMovement();
+            setDeltaMovement(velocity.x * 0.25 + direction.x * 0.30,
+                    0.78, velocity.z * 0.25 + direction.z * 0.30);
+            setSprinting(true);
+        } else if (getDeltaMovement().y < -0.12 && distanceToSqr(enemy) < 20.25) {
+            setSprinting(true);
+        }
+        if (crystalSlamTicks == 0) crystalSlamTarget = null;
     }
 
     private void detonateAnchor(net.minecraft.core.BlockPos pos) {
