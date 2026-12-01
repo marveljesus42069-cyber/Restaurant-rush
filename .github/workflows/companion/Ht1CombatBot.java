@@ -63,6 +63,9 @@ public final class Ht1CombatBot extends PathfinderMob {
     private int comboStage;
     private int jumpResetCooldown;
     private int anchorCooldown;
+    private int crystalComboCooldown;
+    private int crystalDetonateDelay;
+    private UUID activeCrystalUuid;
     private int capturedPearlCharges;
     private int pearlCooldown;
     private int pearlComboTicks;
@@ -152,10 +155,12 @@ public final class Ht1CombatBot extends PathfinderMob {
         if (comboCooldown > 0) comboCooldown--;
         if (jumpResetCooldown > 0) jumpResetCooldown--;
         if (anchorCooldown > 0) anchorCooldown--;
+        if (crystalComboCooldown > 0) crystalComboCooldown--;
         if (pearlCooldown > 0) pearlCooldown--;
         useCapturedPearl();
         tickPearlCombo();
         tickDoubleAnchor();
+        tickCrystalCombo();
         // Break off combat and seek water if environmental damage catches the bot.
         if ((isOnFire() || isInLava()) && tickCount % 10 == 0) {
             setTarget(null);
@@ -297,6 +302,70 @@ public final class Ht1CombatBot extends PathfinderMob {
         anchorDelay = 2;
         setSprinting(false);
         getNavigation().stop();
+    }
+
+    /**
+     * Crystal PvP: use an existing obsidian/bedrock crystal base near the target,
+     * but only when RIFT has enough separation to avoid trading his own blast.
+     * The short fuse is cancelled if the target leaves the blast area or RIFT
+     * moves into the danger zone.
+     */
+    private void tickCrystalCombo() {
+        if (level().isClientSide()) return;
+        var enemy = getTarget();
+        if (activeCrystalUuid != null) {
+            if (crystalDetonateDelay > 0) crystalDetonateDelay--;
+            if (crystalDetonateDelay > 0) return;
+            net.minecraft.world.entity.Entity active = level().getEntity(activeCrystalUuid);
+            if (active instanceof EndCrystal crystal) {
+                boolean targetInRange = enemy != null && enemy.isAlive()
+                        && enemy.distanceToSqr(crystal.position()) <= 49.0;
+                boolean selfSafe = distanceToSqr(crystal) >= 64.0;
+                crystal.discard();
+                if (targetInRange && selfSafe) {
+                    level().explode(this, crystal.getX(), crystal.getY(), crystal.getZ(),
+                            6.0F, Level.ExplosionInteraction.NONE);
+                }
+            }
+            activeCrystalUuid = null;
+            crystalComboCooldown = 120;
+            return;
+        }
+        if (crystalComboCooldown > 0 || anchorStage > 0 || enemy == null || !enemy.isAlive()
+                || distanceToSqr(enemy) < 6.25 || distanceToSqr(enemy) > 64.0
+                || !onGround() || isInWater() || isInLava()) return;
+
+        net.minecraft.core.BlockPos center = enemy.blockPosition();
+        net.minecraft.core.BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++) {
+            net.minecraft.core.BlockPos base = center.offset(dx, 0, dz);
+            var state = level().getBlockState(base);
+            if (!state.is(net.minecraft.world.level.block.Blocks.OBSIDIAN)
+                    && !state.is(net.minecraft.world.level.block.Blocks.BEDROCK)) continue;
+            net.minecraft.core.BlockPos spawn = base.above();
+            if (!level().getBlockState(spawn).isAir()
+                    || !level().getBlockState(spawn.above()).isAir()) continue;
+            Vec3 crystalPosition = Vec3.atBottomCenterOf(spawn).add(0.0, 0.0, 0.0);
+            if (enemy.distanceToSqr(crystalPosition) > 25.0
+                    || distanceToSqr(crystalPosition) < 64.0) continue;
+            double candidateDistance = enemy.distanceToSqr(crystalPosition);
+            if (candidateDistance < bestDistance) {
+                best = base;
+                bestDistance = candidateDistance;
+            }
+        }
+        if (best == null) return;
+        EndCrystal crystal = net.minecraft.world.entity.EntityType.END_CRYSTAL.create(level());
+        if (crystal == null) return;
+        crystal.setPos(best.getX() + 0.5, best.getY() + 1.0, best.getZ() + 0.5);
+        crystal.setShowBottom(false);
+        if (level().addFreshEntity(crystal)) {
+            activeCrystalUuid = crystal.getUUID();
+            crystalDetonateDelay = 2;
+            setSprinting(true);
+            getNavigation().stop();
+        }
     }
 
     private void detonateAnchor(net.minecraft.core.BlockPos pos) {
@@ -764,7 +833,8 @@ public final class Ht1CombatBot extends PathfinderMob {
 
         private boolean evadeExplosiveThreats() {
             EndCrystal crystal = level().getEntitiesOfClass(EndCrystal.class,
-                    getBoundingBox().inflate(6.0), e -> e.isAlive())
+                    getBoundingBox().inflate(10.0), e -> e.isAlive()
+                            && (activeCrystalUuid == null || !e.getUUID().equals(activeCrystalUuid)))
                     .stream().min(java.util.Comparator.comparingDouble(Ht1CombatBot.this::distanceToSqr))
                     .orElse(null);
             net.minecraft.core.BlockPos chargedAnchor = null;
@@ -777,7 +847,7 @@ public final class Ht1CombatBot extends PathfinderMob {
                             var state = level().getBlockState(pos);
                             if (state.is(net.minecraft.world.level.block.Blocks.RESPAWN_ANCHOR)
                                     && state.getValue(net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE) > 0
-                                    && pos.distToCenterSqr(position()) < 25.0) {
+                                    && pos.distToCenterSqr(position()) < 56.25) {
                                 chargedAnchor = pos;
                                 break;
                             }
