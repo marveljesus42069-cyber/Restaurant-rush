@@ -36,6 +36,7 @@ public class ChatGptCompanion extends PathfinderMob {
     private boolean following = true;
     private boolean exploring;
     private boolean guarding;
+    private boolean independent = true;
     private int foodLevel = 20;
     private int foodTick;
     private boolean respawnQueued;
@@ -76,6 +77,7 @@ public class ChatGptCompanion extends PathfinderMob {
         goalSelector.addGoal(4, new FollowOwnerGoal());
         goalSelector.addGoal(4, new GuardOwnerGoal());
         goalSelector.addGoal(6, new ExploreGoal());
+        goalSelector.addGoal(6, new IndependentGoal());
         goalSelector.addGoal(7, new LookAtPlayerGoal(this, Player.class, 12.0F));
         goalSelector.addGoal(8, new RandomLookAroundGoal(this));
         targetSelector.addGoal(0, new HurtByTargetGoal(this));
@@ -84,12 +86,14 @@ public class ChatGptCompanion extends PathfinderMob {
 
     public void setOwnerUuid(UUID owner) { ownerUuid = owner; }
     public UUID getOwnerUuid() { return ownerUuid; }
-    public void setFollowing(boolean value) { following = value; if (value) { exploring = false; guarding = false; } if (!value) getNavigation().stop(); }
+    public void setFollowing(boolean value) { if (value) independent = false; following = value; if (value) { exploring = false; guarding = false; } if (!value) getNavigation().stop(); }
     public boolean isFollowing() { return following; }
-    public void setExploring(boolean value) { exploring = value; if (value) { following = false; guarding = false; getNavigation().stop(); } }
+    public void setExploring(boolean value) { if (value) independent = false; exploring = value; if (value) { following = false; guarding = false; getNavigation().stop(); } }
     public boolean isExploring() { return exploring; }
-    public void setGuarding(boolean value) { guarding = value; if (value) { following = false; exploring = false; getNavigation().stop(); } }
+    public void setGuarding(boolean value) { if (value) independent = false; guarding = value; if (value) { following = false; exploring = false; getNavigation().stop(); } }
     public boolean isGuarding() { return guarding; }
+    public void setIndependent() { independent = true; following = false; exploring = false; guarding = false; getNavigation().stop(); }
+    public boolean isIndependent() { return independent; }
     public ServerPlayer getOwnerPlayer() {
         return ownerUuid == null || !(level() instanceof ServerLevel server) ? null
                 : server.getServer().getPlayerList().getPlayer(ownerUuid);
@@ -128,6 +132,9 @@ public class ChatGptCompanion extends PathfinderMob {
                     setTarget(threat);
                 }
             }
+        }
+        if (owner != null && owner.level() == level() && independent && distanceTo(owner) > 18.0) {
+            getNavigation().moveTo(owner, 1.15);
         }
         if (owner != null && owner.level() == level() && exploring && distanceTo(owner) > 14.0) {
             getNavigation().moveTo(owner, 1.15);
@@ -341,6 +348,7 @@ public class ChatGptCompanion extends PathfinderMob {
         output.putBoolean("ChatGptFollowing", following);
         output.putBoolean("ChatGptExploring", exploring);
         output.putBoolean("ChatGptGuarding", guarding);
+        output.putBoolean("ChatGptIndependent", independent);
         output.putInt("ChatGptFood", foodLevel);
         output.putInt("ChatGptFoodTick", foodTick);
     }
@@ -352,6 +360,7 @@ public class ChatGptCompanion extends PathfinderMob {
         following = input.getBooleanOr("ChatGptFollowing", true);
         exploring = input.getBooleanOr("ChatGptExploring", false);
         guarding = input.getBooleanOr("ChatGptGuarding", false);
+        independent = input.getBooleanOr("ChatGptIndependent", true);
         foodLevel = input.getIntOr("ChatGptFood", 20);
         foodTick = input.getIntOr("ChatGptFoodTick", 0);
     }
@@ -372,6 +381,21 @@ public class ChatGptCompanion extends PathfinderMob {
             if (owner != null) getNavigation().moveTo(owner, 1.2);
         }
         @Override public void stop() { getNavigation().stop(); owner = null; }
+    }
+
+    private final class IndependentGoal extends WaterAvoidingRandomStrollGoal {
+        IndependentGoal() { super(ChatGptCompanion.this, 0.9); }
+        @Override public boolean canUse() {
+            if (!independent || following || exploring || guarding || getTarget() != null || ownerUuid == null
+                    || !(level() instanceof ServerLevel server)) return false;
+            ServerPlayer owner = server.getServer().getPlayerList().getPlayer(ownerUuid);
+            return owner != null && owner.isAlive() && owner.level() == level()
+                    && distanceTo(owner) <= 18.0 && super.canUse();
+        }
+        @Override public boolean canContinueToUse() {
+            return independent && !following && !exploring && !guarding && getTarget() == null
+                    && super.canContinueToUse();
+        }
     }
 
     private final class ExploreGoal extends WaterAvoidingRandomStrollGoal {
