@@ -4,7 +4,6 @@ on:
   push:
     paths:
       - "mythlings-mod-source-wings.zip"
-      - ".github/workflows/build.yml"
   workflow_dispatch:
 
 permissions:
