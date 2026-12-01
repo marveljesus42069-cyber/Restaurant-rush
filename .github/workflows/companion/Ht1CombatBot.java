@@ -71,6 +71,10 @@ public final class Ht1CombatBot extends PathfinderMob {
     private int anchorDelay;
     private net.minecraft.core.BlockPos firstAnchor = null;
     private net.minecraft.core.BlockPos secondAnchor = null;
+    // The most recently observed opponent profile is mirrored into this bot's
+    // entity save data, allowing learning to survive world saves/restarts.
+    private UUID rememberedOpponentUuid;
+    private OpponentProfile rememberedOpponentProfile;
 
     public Ht1CombatBot(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -461,6 +465,11 @@ public final class Ht1CombatBot extends PathfinderMob {
             if (!targetId.equals(observedTarget)) {
                 observedTarget = targetId;
                 opponentProfile = OPPONENT_MEMORY.computeIfAbsent(targetId, ignored -> new OpponentProfile());
+                if (targetId.equals(rememberedOpponentUuid) && rememberedOpponentProfile != null) {
+                    copyOpponentProfile(rememberedOpponentProfile, opponentProfile);
+                }
+                rememberedOpponentUuid = targetId;
+                rememberedOpponentProfile = opponentProfile;
                 shieldMemoryTicks = 0;
                 aerialMemoryTicks = 0;
                 targetJumpCount = 0;
@@ -471,6 +480,7 @@ public final class Ht1CombatBot extends PathfinderMob {
             }
             // Read equipment changes and survival resources as part of the opponent model.
             if (opponentProfile != null) {
+                rememberedOpponentProfile = opponentProfile;
                 int armor = enemy.getArmorValue();
                 if (opponentProfile.lastArmor >= 0 && armor != opponentProfile.lastArmor)
                     opponentProfile.armorChanges = Math.min(100, opponentProfile.armorChanges + 1);
@@ -722,17 +732,81 @@ public final class Ht1CombatBot extends PathfinderMob {
         @Override public void stop() { super.stop(); setSprinting(false); }
     }
 
+    private static void copyOpponentProfile(OpponentProfile from, OpponentProfile to) {
+        to.leftStrafes = from.leftStrafes;
+        to.rightStrafes = from.rightStrafes;
+        to.sprintStarts = from.sprintStarts;
+        to.sprintStops = from.sprintStops;
+        to.weaponSwitches = from.weaponSwitches;
+        to.maceSightings = from.maceSightings;
+        to.crystalThreats = from.crystalThreats;
+        to.totemPops = from.totemPops;
+        to.totemHeldTicks = from.totemHeldTicks;
+        to.lastHealth = from.lastHealth;
+        to.armorChanges = from.armorChanges;
+        to.lastArmor = from.lastArmor;
+        to.lastWeapon = from.lastWeapon;
+        to.wasSprinting = from.wasSprinting;
+        to.lastX = from.lastX;
+        to.lastZ = from.lastZ;
+        to.hasPosition = from.hasPosition;
+    }
+
     @Override protected void addAdditionalSaveData(net.minecraft.world.level.storage.ValueOutput output) {
         super.addAdditionalSaveData(output);
         if (ownerUuid != null) output.store("Ht1Owner", UUIDUtil.CODEC, ownerUuid);
         output.putString("Ht1Style", style);
         output.putInt("Ht1GoldenAppleCharges", goldenAppleCharges);
+        if (rememberedOpponentUuid != null && rememberedOpponentProfile != null) {
+            OpponentProfile p = rememberedOpponentProfile;
+            output.store("Ht1RememberedOpponent", UUIDUtil.CODEC, rememberedOpponentUuid);
+            output.putInt("Ht1OppLeft", p.leftStrafes);
+            output.putInt("Ht1OppRight", p.rightStrafes);
+            output.putInt("Ht1OppSprintStarts", p.sprintStarts);
+            output.putInt("Ht1OppSprintStops", p.sprintStops);
+            output.putInt("Ht1OppWeaponSwitches", p.weaponSwitches);
+            output.putInt("Ht1OppMaceSightings", p.maceSightings);
+            output.putInt("Ht1OppCrystalThreats", p.crystalThreats);
+            output.putInt("Ht1OppTotemPops", p.totemPops);
+            output.putInt("Ht1OppTotemTicks", p.totemHeldTicks);
+            output.putInt("Ht1OppArmorChanges", p.armorChanges);
+            output.putInt("Ht1OppLastArmor", p.lastArmor);
+            output.putFloat("Ht1OppLastHealth", p.lastHealth);
+            output.putString("Ht1OppLastWeapon", p.lastWeapon);
+            output.putBoolean("Ht1OppWasSprinting", p.wasSprinting);
+            output.putDouble("Ht1OppLastX", p.lastX);
+            output.putDouble("Ht1OppLastZ", p.lastZ);
+            output.putBoolean("Ht1OppHasPosition", p.hasPosition);
+        }
     }
 
     @Override protected void readAdditionalSaveData(net.minecraft.world.level.storage.ValueInput input) {
         super.readAdditionalSaveData(input);
         ownerUuid = input.read("Ht1Owner", UUIDUtil.CODEC).orElse(null);
         goldenAppleCharges = input.getIntOr("Ht1GoldenAppleCharges", 2);
+        rememberedOpponentUuid = input.read("Ht1RememberedOpponent", UUIDUtil.CODEC).orElse(null);
+        if (rememberedOpponentUuid != null) {
+            OpponentProfile p = new OpponentProfile();
+            p.leftStrafes = input.getIntOr("Ht1OppLeft", 0);
+            p.rightStrafes = input.getIntOr("Ht1OppRight", 0);
+            p.sprintStarts = input.getIntOr("Ht1OppSprintStarts", 0);
+            p.sprintStops = input.getIntOr("Ht1OppSprintStops", 0);
+            p.weaponSwitches = input.getIntOr("Ht1OppWeaponSwitches", 0);
+            p.maceSightings = input.getIntOr("Ht1OppMaceSightings", 0);
+            p.crystalThreats = input.getIntOr("Ht1OppCrystalThreats", 0);
+            p.totemPops = input.getIntOr("Ht1OppTotemPops", 0);
+            p.totemHeldTicks = input.getIntOr("Ht1OppTotemTicks", 0);
+            p.armorChanges = input.getIntOr("Ht1OppArmorChanges", 0);
+            p.lastArmor = input.getIntOr("Ht1OppLastArmor", -1);
+            p.lastHealth = input.getFloatOr("Ht1OppLastHealth", 20.0F);
+            p.lastWeapon = input.getStringOr("Ht1OppLastWeapon", "");
+            p.wasSprinting = input.getBooleanOr("Ht1OppWasSprinting", false);
+            p.lastX = input.getDoubleOr("Ht1OppLastX", 0.0);
+            p.lastZ = input.getDoubleOr("Ht1OppLastZ", 0.0);
+            p.hasPosition = input.getBooleanOr("Ht1OppHasPosition", false);
+            rememberedOpponentProfile = p;
+            OPPONENT_MEMORY.put(rememberedOpponentUuid, p);
+        }
         setStyle(input.getStringOr("Ht1Style", "auto"));
     }
 }
