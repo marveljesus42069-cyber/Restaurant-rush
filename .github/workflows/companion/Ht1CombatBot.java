@@ -4,6 +4,7 @@ import net.minecraft.core.UUIDUtil;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -24,6 +25,11 @@ import java.util.UUID;
 public final class Ht1CombatBot extends PathfinderMob {
     private UUID ownerUuid;
     private String style = "auto";
+    private int shieldBlockTicks;
+    private int healCooldown;
+    private int goldenAppleCharges = 2;
+    private boolean healing;
+    private ItemStack weaponBeforeHealing = ItemStack.EMPTY;
 
     public Ht1CombatBot(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -78,6 +84,25 @@ public final class Ht1CombatBot extends PathfinderMob {
     @Override public void tick() {
         super.tick();
         if (level().isClientSide() || !isAlive()) return;
+        if (healCooldown > 0) healCooldown--;
+        // Finish the golden-apple animation, then restore the weapon that was equipped.
+        if (healing && !isUsingItem()) {
+            setItemSlot(EquipmentSlot.MAINHAND, weaponBeforeHealing);
+            weaponBeforeHealing = ItemStack.EMPTY;
+            healing = false;
+        }
+        // Two emergency golden apples per life: preserve the current weapon and eat
+        // only when seriously hurt and actively engaged.
+        if (!healing && goldenAppleCharges > 0 && healCooldown == 0
+                && getTarget() != null && getHealth() <= getMaxHealth() * 0.45F
+                && !isUsingItem()) {
+            weaponBeforeHealing = getMainHandItem().copy();
+            setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.GOLDEN_APPLE));
+            goldenAppleCharges--;
+            healCooldown = 600;
+            healing = true;
+            startUsingItem(InteractionHand.MAIN_HAND);
+        }
         // Prioritize threats that are actively attacking the bot's owner.
         if (tickCount % 8 == 0 && ownerUuid != null && level() instanceof net.minecraft.server.level.ServerLevel server) {
             Player owner = server.getServer().getPlayerList().getPlayer(ownerUuid);
@@ -105,6 +130,22 @@ public final class Ht1CombatBot extends PathfinderMob {
             if (enemy == null || !enemy.isAlive()) { setSprinting(false); return; }
             double distance = distanceToSqr(enemy);
             lookControl.setLookAt(enemy, 35.0F, 35.0F);
+
+            // Do not cancel a golden-apple use to attack.
+            if (healing) { setSprinting(false); getNavigation().stop(); return; }
+
+            // Raise the offhand shield briefly when a nearby opponent begins a swing.
+            if (isUsingItem() && getUsedItemHand() == InteractionHand.OFF_HAND) {
+                if (--shieldBlockTicks <= 0) stopUsingItem();
+                else { setSprinting(false); return; }
+            }
+            if (!isUsingItem() && getOffhandItem().is(Items.SHIELD)
+                    && distance < 16.0 && enemy.getAttackAnim(0.0F) > 0.55F) {
+                shieldBlockTicks = 5 + getRandom().nextInt(4);
+                startUsingItem(InteractionHand.OFF_HAND);
+                setSprinting(false);
+                return;
+            }
 
             boolean shield = enemy.isBlocking();
             if ("auto".equals(style)) {
@@ -177,11 +218,13 @@ public final class Ht1CombatBot extends PathfinderMob {
         super.addAdditionalSaveData(output);
         if (ownerUuid != null) output.store("Ht1Owner", UUIDUtil.CODEC, ownerUuid);
         output.putString("Ht1Style", style);
+        output.putInt("Ht1GoldenAppleCharges", goldenAppleCharges);
     }
 
     @Override protected void readAdditionalSaveData(net.minecraft.world.level.storage.ValueInput input) {
         super.readAdditionalSaveData(input);
         ownerUuid = input.read("Ht1Owner", UUIDUtil.CODEC).orElse(null);
+        goldenAppleCharges = input.getIntOr("Ht1GoldenAppleCharges", 2);
         setStyle(input.getStringOr("Ht1Style", "auto"));
     }
 }
