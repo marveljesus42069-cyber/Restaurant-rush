@@ -40,14 +40,14 @@ public final class Ht1CombatBot extends PathfinderMob {
 
     public static AttributeSupplier.Builder createAttributes() {
         return PathfinderMob.createMobAttributes()
-                .add(Attributes.MAX_HEALTH, 64.0)
-                .add(Attributes.MOVEMENT_SPEED, 0.48)
-                .add(Attributes.ATTACK_DAMAGE, 14.0)
-                .add(Attributes.ARMOR, 20.0)
-                .add(Attributes.ARMOR_TOUGHNESS, 8.0)
-                .add(Attributes.ATTACK_KNOCKBACK, 1.5)
-                .add(Attributes.FOLLOW_RANGE, 64.0)
-                .add(Attributes.KNOCKBACK_RESISTANCE, 0.8);
+                .add(Attributes.MAX_HEALTH, 100.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.55)
+                .add(Attributes.ATTACK_DAMAGE, 18.0)
+                .add(Attributes.ARMOR, 24.0)
+                .add(Attributes.ARMOR_TOUGHNESS, 12.0)
+                .add(Attributes.ATTACK_KNOCKBACK, 2.0)
+                .add(Attributes.FOLLOW_RANGE, 80.0)
+                .add(Attributes.KNOCKBACK_RESISTANCE, 1.0);
     }
 
     @Override protected void registerGoals() {
