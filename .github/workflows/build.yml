@@ -120,6 +120,7 @@ jobs:
               exclude 'dev/mythlings/client/ChatGptCompanionModel*.class'
               exclude 'dev/mythlings/client/ChatGptCompanionRenderer*.class'
               exclude 'dev/mythlings/client/Ht1CombatBotRenderer*.class'
+              exclude 'dev/mythlings/companion/**'
           }
 
           tasks.register('companionJar', Jar) {
