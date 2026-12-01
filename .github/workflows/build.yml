@@ -64,7 +64,7 @@ jobs:
               raise SystemExit("MythlingRenderState.java was not found; cannot safely add held-item rendering.")
           for state_file in state_files:
               state_source = state_file.read_text()
-              state_source = re.sub(r"extends\\s+LivingEntityRenderState", "extends HumanoidRenderState", state_source)
+              state_source = re.sub(r"extends\s+LivingEntityRenderState", "extends HumanoidRenderState", state_source)
               state_source = state_source.replace(
                   "import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;",
                   "import net.minecraft.client.renderer.entity.state.HumanoidRenderState;"
@@ -72,7 +72,7 @@ jobs:
               if "import net.minecraft.client.renderer.entity.state.HumanoidRenderState;" not in state_source:
                   state_source = state_source.replace(
                       "package dev.mythlings.client;",
-                      "package dev.mythlings.client;\\n\\nimport net.minecraft.client.renderer.entity.state.HumanoidRenderState;"
+                      "package dev.mythlings.client;\n\nimport net.minecraft.client.renderer.entity.state.HumanoidRenderState;"
                   )
               if "extends HumanoidRenderState" not in state_source:
                   raise SystemExit("MythlingRenderState did not extend LivingEntityRenderState; humanoid armor rendering patch needs review.")
