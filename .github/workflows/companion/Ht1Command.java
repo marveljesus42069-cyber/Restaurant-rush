@@ -1,5 +1,7 @@
 package dev.mythlings.world;
 
+import dev.mythlings.companion.CompanionMod;
+
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
