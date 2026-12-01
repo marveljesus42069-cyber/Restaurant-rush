@@ -73,6 +73,8 @@ jobs:
           addon_resources = Path("build/companion-resources/assets/mythlings_chatgpt_bots/textures/entity")
           addon_resources.mkdir(parents=True, exist_ok=True)
           (addon_resources / "chatgpt.png").write_bytes(base64.b64decode(skin))
+          ht1_skin = Path("../../.github/workflows/companion/ht1.png.b64").read_text().strip()
+          (addon_resources / "ht1.png").write_bytes(base64.b64decode(ht1_skin))
           import json
           metadata = {
               "schemaVersion": 1,
