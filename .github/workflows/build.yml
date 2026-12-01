@@ -56,6 +56,10 @@ jobs:
           shutil.copyfile(Path("../../.github/workflows/companion/ChatGptCommand.java"), world_dir / "ChatGptCommand.java")
           shutil.copyfile(Path("../../.github/workflows/companion/Ht1Command.java"), world_dir / "Ht1Command.java")
           shutil.copyfile(Path("../../.github/workflows/companion/Ht1CombatBotRenderer.java"), client_dir / "Ht1CombatBotRenderer.java")
+          addon_dir = Path("src/main/java/dev/mythlings/companion")
+          addon_dir.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(Path("../../.github/workflows/companion/CompanionMod.java"), addon_dir / "CompanionMod.java")
+          shutil.copyfile(Path("../../.github/workflows/companion/CompanionClient.java"), addon_dir / "CompanionClient.java")
 
           skin = Path("../../.github/workflows/companion/chatgpt.png.b64").read_text().strip()
           skin_path = Path("src/main/resources/assets/mythlings/textures/entity/chatgpt.png")
